@@ -1,0 +1,18 @@
+{
+  "name": "Game Scorekeeper",
+  "short_name": "Scorekeeper",
+  "description": "Mobile-first offline game scorekeeper with Flip 7 card calculator and generic scoring.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090b0f",
+  "theme_color": "#090b0f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
