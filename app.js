@@ -312,6 +312,29 @@
       el.headerSubtitle.textContent = `Round ${state.game.rounds.length + 1} • ${targetText}`;
       renderGame(preset);
     }
+
+    syncNavigationState();
+  }
+
+  function syncNavigationState() {
+    const navButtons = document.querySelectorAll('[data-nav]');
+    const hasGame = Boolean(state.game);
+    navButtons.forEach((btn) => {
+      const target = btn.getAttribute('data-nav');
+      let isActive = false;
+      let isDisabled = false;
+      if (target === 'home') {
+        isActive = state.view === 'home' || state.view === 'setup';
+      } else if (target === 'scoreboard') {
+        isActive = state.view === 'game' && state.activeTab === 'scoreboard';
+        isDisabled = !hasGame;
+      } else if (target === 'history') {
+        isActive = state.view === 'game' && state.activeTab === 'history';
+        isDisabled = !hasGame;
+      }
+      btn.classList.toggle('active', isActive);
+      btn.disabled = isDisabled;
+    });
   }
 
   function renderHome() {
@@ -728,6 +751,24 @@
   el.btnHome.addEventListener('click', () => {
     state.view = 'home';
     render();
+  });
+
+  document.addEventListener('click', (e) => {
+    const navBtn = e.target.closest('[data-nav]');
+    if (!navBtn || navBtn.disabled) return;
+    const target = navBtn.getAttribute('data-nav');
+    if (target === 'home') {
+      state.view = 'home';
+      render();
+    } else if (target === 'scoreboard' && state.game) {
+      state.view = 'game';
+      state.activeTab = 'scoreboard';
+      render();
+    } else if (target === 'history' && state.game) {
+      state.view = 'game';
+      state.activeTab = 'history';
+      render();
+    }
   });
 
   el.btnAddPlayer.addEventListener('click', addSetupPlayer);
