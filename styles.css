@@ -333,7 +333,7 @@ body.modal-open {
     align-items: center;
     gap: 12px;
     padding: calc(140px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom)) 6px;
-    z-index: 50;
+    z-index: 120;
   }
 
   .rail-back-btn {
@@ -358,6 +358,30 @@ body.modal-open {
       rgba(255, 255, 255, 0.22) 0%,
       rgba(255, 255, 255, 0.1) 100%
     );
+  }
+
+  .edge-swipe-indicator {
+    position: fixed;
+    left: 0;
+    top: 50%;
+    z-index: 150;
+    width: 44px;
+    height: 56px;
+    border-radius: 0 28px 28px 0;
+    border-left: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(-48px, -50%, 0) scale(0.88);
+    transition: opacity 0.18s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, color 0.16s ease;
+  }
+
+  .edge-swipe-indicator.ready {
+    border-color: rgba(125, 211, 252, 0.55);
+    color: #7dd3fc;
   }
 
   .duo-rail-pill {
@@ -431,7 +455,8 @@ body.modal-open {
     gap: 20px;
   }
 
-  .duo-rail {
+  .duo-rail,
+  .edge-swipe-indicator {
     display: none;
   }
 

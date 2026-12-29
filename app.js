@@ -216,6 +216,8 @@
      DOM REFERENCES
      ========================================================================== */
   const el = {
+    appShell: document.getElementById('app'),
+    edgeSwipeIndicator: document.getElementById('edge-swipe-indicator'),
     btnHome: document.getElementById('btn-home'),
     btnRailBack: document.getElementById('btn-rail-back'),
     headerTitle: document.getElementById('header-title'),
@@ -317,11 +319,38 @@
     syncNavigationState();
   }
 
+  function isConfirmOpen() {
+    return Boolean(el.confirmModal && !el.confirmModal.classList.contains('hidden'));
+  }
+
+  function isScoreModalOpen() {
+    return Boolean(modalContext || (el.scoreModal && !el.scoreModal.classList.contains('hidden')));
+  }
+
+  function canGoBack() {
+    return isConfirmOpen() || isScoreModalOpen() || state.view !== 'home';
+  }
+
+  function goBack() {
+    if (isConfirmOpen()) {
+      closeConfirm();
+      return;
+    }
+    if (isScoreModalOpen()) {
+      closeScoreModal();
+      return;
+    }
+    if (state.view !== 'home') {
+      state.view = 'home';
+      render();
+    }
+  }
+
   function syncNavigationState() {
     const navButtons = document.querySelectorAll('[data-nav]');
     const hasGame = Boolean(state.game);
     if (el.btnRailBack) {
-      el.btnRailBack.classList.toggle('hidden', state.view === 'home');
+      el.btnRailBack.classList.toggle('hidden', !canGoBack());
     }
     navButtons.forEach((btn) => {
       const target = btn.getAttribute('data-nav');
@@ -573,12 +602,14 @@
     el.scoreModal.classList.remove('hidden');
     document.body.classList.add('modal-open');
     renderModalBody();
+    syncNavigationState();
   }
 
   function closeScoreModal() {
     modalContext = null;
     el.scoreModal.classList.add('hidden');
     document.body.classList.remove('modal-open');
+    syncNavigationState();
   }
 
   function renderModalBody() {
@@ -720,11 +751,13 @@
     el.btnConfirmOk.textContent = okLabel;
     confirmCallback = onConfirm;
     el.confirmModal.classList.remove('hidden');
+    syncNavigationState();
   }
 
   function closeConfirm() {
     confirmCallback = null;
     el.confirmModal.classList.add('hidden');
+    syncNavigationState();
   }
 
   /* ==========================================================================
@@ -752,19 +785,16 @@
     render();
   });
 
-  function navigateBack() {
-    state.view = 'home';
-    render();
-  }
-
-  el.btnHome.addEventListener('click', navigateBack);
+  el.btnHome.addEventListener('click', goBack);
   if (el.btnRailBack) {
-    el.btnRailBack.addEventListener('click', navigateBack);
+    el.btnRailBack.addEventListener('click', goBack);
   }
 
   document.addEventListener('click', (e) => {
     const navBtn = e.target.closest('[data-nav]');
     if (!navBtn || navBtn.disabled) return;
+    if (isConfirmOpen()) closeConfirm();
+    if (isScoreModalOpen()) closeScoreModal();
     const target = navBtn.getAttribute('data-nav');
     if (target === 'home') {
       state.view = 'home';
@@ -1048,6 +1078,149 @@
     if (fn) fn();
   });
 
+  /* ==========================================================================
+     iOS-STYLE LEFT-EDGE SWIPE TO GO BACK (<= 1023px ONLY)
+     ========================================================================== */
+  (() => {
+    let armed = false;
+    let isSwiping = false;
+    let startX = 0;
+    let startY = 0;
+    let lastDx = 0;
+    let activeTarget = null;
+    let cleanupTimer = null;
+
+    function getSwipeTarget() {
+      if (isConfirmOpen()) {
+        return el.confirmModal.querySelector('.confirm-dialog') || el.confirmModal;
+      }
+      if (isScoreModalOpen()) {
+        return el.scoreModal.querySelector('.modal-sheet') || el.scoreModal;
+      }
+      return el.appShell;
+    }
+
+    function isInteractiveFormField(node) {
+      if (!node || !node.closest) return false;
+      return Boolean(node.closest('input, textarea, select, #duo-rail'));
+    }
+
+    function updateIndicator(dx) {
+      const ind = el.edgeSwipeIndicator;
+      if (!ind) return;
+      const threshold = Math.max(85, Math.round(window.innerWidth * 0.25));
+      const progress = Math.min(1, Math.max(0, dx / threshold));
+      const offsetX = -44 + progress * 44;
+      const scale = 0.88 + progress * 0.14;
+      ind.style.transition = 'none';
+      ind.style.opacity = String(Math.min(1, progress * 1.15));
+      ind.style.transform = `translate3d(${offsetX}px, -50%, 0) scale(${scale})`;
+      ind.classList.toggle('ready', dx > 85 || dx >= window.innerWidth * 0.25);
+    }
+
+    function hideIndicator() {
+      const ind = el.edgeSwipeIndicator;
+      if (!ind) return;
+      ind.style.transition = 'opacity 0.18s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
+      ind.style.opacity = '0';
+      ind.style.transform = 'translate3d(-48px, -50%, 0) scale(0.88)';
+      ind.classList.remove('ready');
+    }
+
+    document.addEventListener('touchstart', (e) => {
+      if (window.innerWidth > 1023) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      if (touch.clientX > 32) return;
+      if (isInteractiveFormField(e.target)) return;
+      if (!canGoBack()) return;
+
+      if (cleanupTimer) {
+        clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
+
+      armed = true;
+      isSwiping = false;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      lastDx = 0;
+      activeTarget = getSwipeTarget();
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!armed || window.innerWidth > 1023) return;
+      if (!e.touches || e.touches.length !== 1) {
+        armed = false;
+        return;
+      }
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = Math.abs(touch.clientY - startY);
+
+      if (!isSwiping) {
+        if (dy > 14 && dy > dx) {
+          armed = false;
+          activeTarget = null;
+          return;
+        }
+        if (dx > 12 && dx > dy * 1.4) {
+          isSwiping = true;
+          if (activeTarget && activeTarget.style) {
+            activeTarget.style.transition = 'none';
+            activeTarget.style.willChange = 'transform';
+          }
+        } else {
+          return;
+        }
+      }
+
+      if (isSwiping) {
+        e.preventDefault();
+        lastDx = Math.max(0, dx);
+        if (activeTarget && activeTarget.style) {
+          activeTarget.style.transform = `translate3d(${Math.max(0, lastDx * 0.45)}px, 0, 0)`;
+        }
+        updateIndicator(lastDx);
+      }
+    }, { passive: false });
+
+    function finishSwipe(commit) {
+      if (!armed) return;
+      const target = activeTarget;
+      const shouldGoBack = Boolean(
+        commit && isSwiping && (lastDx > 85 || lastDx >= window.innerWidth * 0.25)
+      );
+
+      if (target && target.style) {
+        target.style.transition = 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)';
+        target.style.transform = 'translate3d(0, 0, 0)';
+        cleanupTimer = setTimeout(() => {
+          if (target && target.style) {
+            target.style.transition = '';
+            target.style.transform = '';
+            target.style.willChange = '';
+          }
+          cleanupTimer = null;
+        }, 260);
+      }
+
+      hideIndicator();
+      armed = false;
+      isSwiping = false;
+      lastDx = 0;
+      activeTarget = null;
+
+      if (shouldGoBack) {
+        goBack();
+      }
+    }
+
+    document.addEventListener('touchend', () => finishSwipe(true), { passive: true });
+    document.addEventListener('touchcancel', () => finishSwipe(false), { passive: true });
+  })();
+
   // Register Service Worker for offline PWA support
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
@@ -1055,9 +1228,9 @@
     });
   }
 
-  // Expose scoring engine for testing
+  // Expose scoring engine and navigation helpers for testing
   if (typeof window !== 'undefined') {
-    window.GameScorekeeperEngine = { GAME_PRESETS, calculateFlip7Score };
+    window.GameScorekeeperEngine = { GAME_PRESETS, calculateFlip7Score, goBack, canGoBack };
   }
 
   render();

@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <!-- Main Scrollable Column (Left column on <= 1023px, full width on >= 1024px) -->
@@ -208,6 +208,11 @@
     </div>
   </div>
 
-  <script src="./app.js?v=8"></script>
+  <!-- Subtle Frosted Left-Edge Swipe-Back Indicator (<= 1023px) -->
+  <div id="edge-swipe-indicator" class="edge-swipe-indicator liquid-glass" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+  </div>
+
+  <script src="./app.js?v=9"></script>
 </body>
 </html>
