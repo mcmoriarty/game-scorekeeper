@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <!-- Main Scrollable Column (Left column on <= 1023px, full width on >= 1024px) -->
@@ -147,6 +147,9 @@
 
   <!-- Right-Side Vertical Duo Rail (<= 1023px sibling flex column, hidden on >= 1024px) -->
   <nav id="duo-rail" class="duo-rail" aria-label="Duo Rail Navigation">
+    <button id="btn-rail-back" class="rail-back-btn liquid-glass hidden" type="button" aria-label="Back to Games" title="Back to Games">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
     <div class="duo-rail-pill liquid-glass">
       <button class="rail-btn" type="button" data-nav="home" aria-label="Games">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -205,6 +208,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=7"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

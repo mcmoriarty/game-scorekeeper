@@ -217,6 +217,7 @@
      ========================================================================== */
   const el = {
     btnHome: document.getElementById('btn-home'),
+    btnRailBack: document.getElementById('btn-rail-back'),
     headerTitle: document.getElementById('header-title'),
     headerSubtitle: document.getElementById('header-subtitle'),
     btnUndo: document.getElementById('btn-undo'),
@@ -319,6 +320,9 @@
   function syncNavigationState() {
     const navButtons = document.querySelectorAll('[data-nav]');
     const hasGame = Boolean(state.game);
+    if (el.btnRailBack) {
+      el.btnRailBack.classList.toggle('hidden', state.view === 'home');
+    }
     navButtons.forEach((btn) => {
       const target = btn.getAttribute('data-nav');
       let isActive = false;
@@ -748,10 +752,15 @@
     render();
   });
 
-  el.btnHome.addEventListener('click', () => {
+  function navigateBack() {
     state.view = 'home';
     render();
-  });
+  }
+
+  el.btnHome.addEventListener('click', navigateBack);
+  if (el.btnRailBack) {
+    el.btnRailBack.addEventListener('click', navigateBack);
+  }
 
   document.addEventListener('click', (e) => {
     const navBtn = e.target.closest('[data-nav]');

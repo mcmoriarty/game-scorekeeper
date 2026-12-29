@@ -317,8 +317,9 @@ body.modal-open {
     margin-bottom: 0;
   }
 
-  .desktop-nav {
-    display: none;
+  .desktop-nav,
+  #btn-home {
+    display: none !important;
   }
 
   /* Right-Side Vertical Duo Rail — NO env(safe-area-inset-right) added */
@@ -330,8 +331,33 @@ body.modal-open {
     flex-direction: column;
     justify-content: flex-end;
     align-items: center;
+    gap: 12px;
     padding: calc(140px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom)) 6px;
     z-index: 50;
+  }
+
+  .rail-back-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.18s ease, border-color 0.18s ease;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .rail-back-btn:active {
+    transform: scale(0.93);
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.1) 100%
+    );
   }
 
   .duo-rail-pill {
