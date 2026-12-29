@@ -1473,13 +1473,6 @@
     document.addEventListener('touchcancel', () => finishSwipe(false), { passive: true });
   })();
 
-  // Register Service Worker for offline PWA support
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    });
-  }
-
   // Expose scoring engine and navigation helpers for testing
   if (typeof window !== 'undefined') {
     window.GameScorekeeperEngine = { GAME_PRESETS, calculateFlip7Score, goBack, canGoBack };
