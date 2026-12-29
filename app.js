@@ -152,7 +152,18 @@
      ========================================================================== */
   let state = loadState();
   let modalContext = null;
+  let dockedContext = null;
   let confirmCallback = null;
+
+  const splitMediaQuery =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 700px) and (orientation: landscape), (min-width: 1024px)')
+      : null;
+
+  function isSplitView() {
+    if (splitMediaQuery) return splitMediaQuery.matches;
+    return typeof window !== 'undefined' && window.innerWidth >= 1024;
+  }
 
   function createEmptyState() {
     return {
@@ -255,6 +266,17 @@
 
     bottomBar: document.getElementById('bottom-bar'),
     btnPrimaryAction: document.getElementById('btn-primary-action'),
+    btnCommitRound: document.getElementById('btn-commit-round'),
+
+    dockedEmpty: document.getElementById('docked-empty'),
+    dockedCalc: document.getElementById('docked-calc'),
+    dockedRoundLabel: document.getElementById('docked-round-label'),
+    dockedPlayerName: document.getElementById('docked-player-name'),
+    dockedLiveScore: document.getElementById('docked-live-score'),
+    dockedBody: document.getElementById('docked-body'),
+    btnDockedSecondary: document.getElementById('btn-docked-secondary'),
+    btnDockedBust: document.getElementById('btn-docked-bust'),
+    btnDockedSave: document.getElementById('btn-docked-save'),
 
     scoreModal: document.getElementById('score-modal'),
     modalRoundLabel: document.getElementById('modal-round-label'),
@@ -309,7 +331,7 @@
       el.btnUndo.classList.remove('hidden');
       el.btnNewGame.classList.remove('hidden');
       el.btnUndo.disabled = state.game.rounds.length === 0;
-      el.bottomBar.classList.remove('hidden');
+      el.bottomBar.classList.add('hidden');
       el.headerTitle.textContent = preset.name;
       const targetText = state.game.targetScore > 0 ? `Target ${state.game.targetScore}` : 'Endless';
       el.headerSubtitle.textContent = `Round ${state.game.rounds.length + 1} • ${targetText}`;
@@ -467,6 +489,9 @@
 
     // Leaderboard sorted by total score descending (or empty state when 0 players)
     const totalPlayers = game.players.length;
+    const sorted = [...playersWithTotals].sort((a, b) => b.total - a.total);
+    syncDockedContext(sorted);
+
     if (totalPlayers === 0) {
       el.leaderboardList.innerHTML = `
         <div class="card empty-state-card">
@@ -482,14 +507,15 @@
         </div>
       `;
     } else {
-      const sorted = [...playersWithTotals].sort((a, b) => b.total - a.total);
       const topScore = sorted.length > 0 ? sorted[0].total : 0;
+      const selectedId = dockedContext ? dockedContext.playerId : null;
 
       const rowsHtml = sorted
         .map((p, idx) => {
           const draft = game.currentRound[p.id];
           const hasDraft = Boolean(draft);
           const isLeader = topScore > 0 && p.total === topScore;
+          const isSelected = Boolean(selectedId && p.id === selectedId);
           let statusLine = 'Tap to score round';
           if (hasDraft) {
             if (draft.busted) {
@@ -503,7 +529,7 @@
 
           if (preset.calculatorType === 'generic') {
             return `
-              <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}">
+              <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''} ${isSelected ? 'selected-player' : ''}">
                 <div class="player-row-left" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;flex:1;">
                   <div class="rank-pill">${idx + 1}</div>
                   <div class="player-info">
@@ -523,7 +549,7 @@
           }
 
           return `
-            <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;">
+            <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''} ${isSelected ? 'selected-player' : ''}" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;">
               <div class="player-row-left">
                 <div class="rank-pill">${idx + 1}</div>
                 <div class="player-info">
@@ -555,18 +581,23 @@
       el.leaderboardList.innerHTML = rowsHtml + addMoreHtml;
     }
 
-    // Bottom primary button
+    // Commit Round button (inside left column)
     const scoredCount = Object.keys(game.currentRound).length;
-    if (totalPlayers === 0) {
-      el.btnPrimaryAction.textContent = 'Add players to begin';
-      el.btnPrimaryAction.disabled = true;
-    } else if (winState.status === 'winner') {
-      el.btnPrimaryAction.textContent = 'Start New Game';
-      el.btnPrimaryAction.disabled = false;
-    } else {
-      el.btnPrimaryAction.textContent = `Commit Round ${game.rounds.length + 1} (${scoredCount}/${totalPlayers} scored)`;
-      el.btnPrimaryAction.disabled = scoredCount === 0;
+    if (el.btnCommitRound) {
+      if (totalPlayers === 0) {
+        el.btnCommitRound.textContent = 'Add players to begin';
+        el.btnCommitRound.disabled = true;
+      } else if (winState.status === 'winner') {
+        el.btnCommitRound.textContent = 'Start New Game';
+        el.btnCommitRound.disabled = false;
+      } else {
+        el.btnCommitRound.textContent = `Commit Round ${game.rounds.length + 1} (${scoredCount}/${totalPlayers} scored)`;
+        el.btnCommitRound.disabled = scoredCount === 0;
+      }
     }
+
+    // Render docked right-hand Scoring Panel (visible on landscape/wide >= 700px)
+    renderDockedPanel();
 
     // History Table
     el.historyRoundCount.textContent = `${game.rounds.length} ${game.rounds.length === 1 ? 'round' : 'rounds'}`;
@@ -602,68 +633,73 @@
   }
 
   /* ==========================================================================
-     MODAL CALCULATOR (FLIP 7 & GENERIC)
+     SHARED CALCULATOR ENGINE (PORTRAIT MODAL & LANDSCAPE/WIDE DOCKED PANEL)
      ========================================================================== */
-  function openScoreModal(playerId) {
-    if (!state.game) return;
+  function createScoringContext(playerId) {
+    if (!state.game) return null;
     const preset = GAME_PRESETS[state.game.presetId] || GAME_PRESETS.flip7;
     const player = state.game.players.find((p) => p.id === playerId);
-    if (!player) return;
+    if (!player) return null;
 
     const existing = state.game.currentRound[playerId];
-
     if (preset.calculatorType === 'flip7') {
-      modalContext = {
+      return {
         type: 'flip7',
         playerId,
-        draft: existing && existing.draft
-          ? JSON.parse(JSON.stringify(existing.draft))
-          : {
-              entryMode: 'cards', // 'cards' | 'manual'
-              numbers: [],
-              duplicateNumbers: [],
-              modifiers: [],
-              manualBust: false,
-              manualScore: 0
-            }
-      };
-    } else {
-      modalContext = {
-        type: 'generic',
-        playerId,
-        points: existing ? existing.points : 0
+        draft:
+          existing && existing.draft
+            ? JSON.parse(JSON.stringify(existing.draft))
+            : {
+                entryMode: 'cards', // 'cards' | 'manual'
+                numbers: [],
+                duplicateNumbers: [],
+                modifiers: [],
+                manualBust: false,
+                manualScore: 0
+              }
       };
     }
 
-    el.modalRoundLabel.textContent = `Round ${state.game.rounds.length + 1}`;
-    el.modalPlayerName.textContent = player.name;
-    el.scoreModal.classList.remove('hidden');
-    document.body.classList.add('modal-open');
-    renderModalBody();
-    syncNavigationState();
+    return {
+      type: 'generic',
+      playerId,
+      points: existing ? existing.points : 0
+    };
   }
 
-  function closeScoreModal() {
-    modalContext = null;
-    el.scoreModal.classList.add('hidden');
-    document.body.classList.remove('modal-open');
-    syncNavigationState();
+  function commitScoringContext(ctx) {
+    if (!ctx || !state.game) return;
+    if (ctx.type === 'flip7') {
+      const calc = calculateFlip7Score(ctx.draft);
+      state.game.currentRound[ctx.playerId] = {
+        points: calc.total,
+        busted: calc.busted,
+        flip7Bonus: calc.flip7Bonus,
+        draft: JSON.parse(JSON.stringify(ctx.draft))
+      };
+    } else {
+      state.game.currentRound[ctx.playerId] = {
+        points: Number(ctx.points) || 0,
+        busted: false,
+        flip7Bonus: false
+      };
+    }
   }
 
-  function renderModalBody() {
-    if (!modalContext) return;
+  function renderCalculatorInto(ctx, targets) {
+    if (!ctx || !targets || !targets.body) return;
 
-    if (modalContext.type === 'flip7') {
-      const draft = modalContext.draft;
+    if (ctx.type === 'flip7') {
+      const draft = ctx.draft;
       const calc = calculateFlip7Score(draft);
 
-      el.modalLiveScore.textContent = calc.busted ? 'BUST (0)' : `${calc.total} pts`;
-      el.modalLiveScore.classList.toggle('busted', calc.busted);
-      el.btnModalSecondary.textContent = 'Clear';
-      el.btnModalBust.classList.remove('hidden');
-      el.btnModalBust.textContent = calc.busted ? 'Unbust' : 'Bust (0)';
-      el.btnModalBust.classList.toggle('danger-glass', calc.busted);
-      el.btnModalBust.classList.toggle('danger-tint', !calc.busted);
+      targets.liveScore.textContent = calc.busted ? 'BUST (0)' : `${calc.total} pts`;
+      targets.liveScore.classList.toggle('busted', calc.busted);
+      targets.btnSecondary.textContent = 'Clear';
+      targets.btnBust.classList.remove('hidden');
+      targets.btnBust.textContent = calc.busted ? 'Unbust' : 'Bust (0)';
+      targets.btnBust.classList.toggle('danger-glass', calc.busted);
+      targets.btnBust.classList.toggle('danger-tint', !calc.busted);
 
       const isManual = draft.entryMode === 'manual';
 
@@ -695,7 +731,8 @@
         badges.push(`<span class="badge">${draft.numbers.length}/7 Unique Cards</span>`);
       }
 
-      el.modalBody.innerHTML = `
+      const inputId = `${targets.prefix}-manual-score`;
+      targets.body.innerHTML = `
         <div class="calc-top-bar">
           <div class="segmented-control liquid-glass-subtle" style="flex:1;">
             <button class="seg-btn ${!isManual ? 'active' : ''}" type="button" data-entry-mode="cards">Card Calculator</button>
@@ -712,8 +749,8 @@
           isManual
             ? `
           <div class="manual-entry-box">
-            <label for="input-manual-score" class="muted">Enter round points directly</label>
-            <input id="input-manual-score" class="text-input" type="number" inputmode="numeric" min="0" value="${draft.manualScore}" />
+            <label for="${inputId}" class="muted">Enter round points directly</label>
+            <input id="${inputId}" data-manual-score-input class="text-input" type="number" inputmode="numeric" min="0" value="${draft.manualScore}" />
           </div>
         `
             : `
@@ -736,16 +773,16 @@
         }
       `;
     } else {
-      // Generic Mode
-      el.modalLiveScore.textContent = `${modalContext.points >= 0 ? '+' : ''}${modalContext.points} pts`;
-      el.modalLiveScore.classList.remove('busted');
-      el.btnModalSecondary.textContent = 'Zero';
-      el.btnModalBust.classList.add('hidden');
+      targets.liveScore.textContent = `${ctx.points >= 0 ? '+' : ''}${ctx.points} pts`;
+      targets.liveScore.classList.remove('busted');
+      targets.btnSecondary.textContent = 'Zero';
+      targets.btnBust.classList.add('hidden');
 
-      el.modalBody.innerHTML = `
+      const inputId = `${targets.prefix}-generic-score`;
+      targets.body.innerHTML = `
         <div class="manual-entry-box">
-          <label for="input-generic-score" class="muted">Round score</label>
-          <input id="input-generic-score" class="text-input" type="number" inputmode="numeric" value="${modalContext.points}" />
+          <label for="${inputId}" class="muted">Round score</label>
+          <input id="${inputId}" data-generic-score-input class="text-input" type="number" inputmode="numeric" value="${ctx.points}" />
           <div class="quick-delta-row">
             <button class="liquid-btn" type="button" data-modal-delta="-10">-10</button>
             <button class="liquid-btn" type="button" data-modal-delta="-1">-1</button>
@@ -757,25 +794,213 @@
     }
   }
 
-  function saveModalScore() {
-    if (!modalContext || !state.game) return;
+  function handleCalculatorClick(e, ctx, rerender) {
+    if (!ctx) return;
 
-    if (modalContext.type === 'flip7') {
-      const calc = calculateFlip7Score(modalContext.draft);
-      state.game.currentRound[modalContext.playerId] = {
-        points: calc.total,
-        busted: calc.busted,
-        flip7Bonus: calc.flip7Bonus,
-        draft: JSON.parse(JSON.stringify(modalContext.draft))
-      };
+    if (ctx.type === 'flip7') {
+      const modeBtn = e.target.closest('[data-entry-mode]');
+      if (modeBtn) {
+        ctx.draft.entryMode = modeBtn.getAttribute('data-entry-mode');
+        rerender();
+        return;
+      }
+
+      const bustBtn = e.target.closest('[data-toggle-bust]');
+      if (bustBtn) {
+        toggleContextBust(ctx);
+        rerender();
+        return;
+      }
+
+      const numBtn = e.target.closest('[data-flip-num]');
+      if (numBtn) {
+        const n = parseInt(numBtn.getAttribute('data-flip-num'), 10);
+        const draft = ctx.draft;
+        const inNums = draft.numbers.includes(n);
+        const inDups = draft.duplicateNumbers.includes(n);
+
+        // 3-state cycle: unselected -> selected -> duplicate bust -> unselected
+        if (!inNums && !inDups) {
+          draft.numbers.push(n);
+        } else if (inNums && !inDups) {
+          draft.duplicateNumbers.push(n);
+        } else {
+          draft.numbers = draft.numbers.filter((x) => x !== n);
+          draft.duplicateNumbers = draft.duplicateNumbers.filter((x) => x !== n);
+        }
+        rerender();
+        return;
+      }
+
+      const modBtn = e.target.closest('[data-flip-mod]');
+      if (modBtn) {
+        const mod = modBtn.getAttribute('data-flip-mod');
+        const mods = ctx.draft.modifiers;
+        if (mods.includes(mod)) {
+          ctx.draft.modifiers = mods.filter((m) => m !== mod);
+        } else {
+          mods.push(mod);
+        }
+        rerender();
+      }
     } else {
-      state.game.currentRound[modalContext.playerId] = {
-        points: Number(modalContext.points) || 0,
-        busted: false,
-        flip7Bonus: false
-      };
+      const deltaBtn = e.target.closest('[data-modal-delta]');
+      if (deltaBtn) {
+        const delta = parseInt(deltaBtn.getAttribute('data-modal-delta'), 10);
+        ctx.points = (Number(ctx.points) || 0) + delta;
+        rerender();
+      }
+    }
+  }
+
+  function handleCalculatorInput(e, ctx, liveScoreEl) {
+    if (!ctx || !liveScoreEl) return;
+    if (e.target.hasAttribute('data-manual-score-input')) {
+      const val = parseInt(e.target.value, 10);
+      ctx.draft.manualScore = Number.isNaN(val) ? 0 : Math.max(0, val);
+      ctx.draft.manualBust = false;
+      const calc = calculateFlip7Score(ctx.draft);
+      liveScoreEl.textContent = `${calc.total} pts`;
+      liveScoreEl.classList.remove('busted');
+    } else if (e.target.hasAttribute('data-generic-score-input')) {
+      const val = parseInt(e.target.value, 10);
+      ctx.points = Number.isNaN(val) ? 0 : val;
+      liveScoreEl.textContent = `${ctx.points >= 0 ? '+' : ''}${ctx.points} pts`;
+    }
+  }
+
+  function toggleContextBust(ctx) {
+    if (!ctx || ctx.type !== 'flip7') return;
+    const draft = ctx.draft;
+    const isCurrentlyBusted = Boolean(
+      draft.manualBust || (draft.duplicateNumbers && draft.duplicateNumbers.length > 0)
+    );
+    if (isCurrentlyBusted) {
+      draft.manualBust = false;
+      draft.duplicateNumbers = [];
+    } else {
+      draft.manualBust = true;
+    }
+  }
+
+  function clearContextDraft(ctx) {
+    if (!ctx) return;
+    if (ctx.type === 'flip7') {
+      ctx.draft.numbers = [];
+      ctx.draft.duplicateNumbers = [];
+      ctx.draft.modifiers = [];
+      ctx.draft.manualBust = false;
+      ctx.draft.manualScore = 0;
+    } else {
+      ctx.points = 0;
+    }
+  }
+
+  function syncDockedContext(sortedPlayers) {
+    if (!state.game || !sortedPlayers || sortedPlayers.length === 0) {
+      dockedContext = null;
+      return;
+    }
+    const stillExists =
+      dockedContext && sortedPlayers.some((p) => p.id === dockedContext.playerId);
+    if (!stillExists) {
+      dockedContext = createScoringContext(sortedPlayers[0].id);
+    }
+  }
+
+  function selectDockedPlayer(playerId) {
+    if (!state.game) return;
+    dockedContext = createScoringContext(playerId);
+    render();
+  }
+
+  function renderDockedPanel() {
+    if (!el.dockedEmpty || !el.dockedCalc) return;
+    if (!state.game || state.game.players.length === 0 || !dockedContext) {
+      el.dockedEmpty.classList.remove('hidden');
+      el.dockedCalc.classList.add('hidden');
+      return;
     }
 
+    const player = state.game.players.find((p) => p.id === dockedContext.playerId);
+    if (!player) {
+      el.dockedEmpty.classList.remove('hidden');
+      el.dockedCalc.classList.add('hidden');
+      return;
+    }
+
+    el.dockedEmpty.classList.add('hidden');
+    el.dockedCalc.classList.remove('hidden');
+    el.dockedRoundLabel.textContent = `Round ${state.game.rounds.length + 1}`;
+    el.dockedPlayerName.textContent = player.name;
+
+    renderCalculatorInto(dockedContext, {
+      prefix: 'docked',
+      body: el.dockedBody,
+      liveScore: el.dockedLiveScore,
+      btnSecondary: el.btnDockedSecondary,
+      btnBust: el.btnDockedBust
+    });
+  }
+
+  function saveDockedScore() {
+    if (!dockedContext || !state.game) return;
+    const savedPlayerId = dockedContext.playerId;
+    commitScoringContext(dockedContext);
+
+    // Auto-advance to the next unscored player for fast table scoring
+    const sorted = [...getPlayerTotals(state.game)].sort((a, b) => b.total - a.total);
+    const nextUnscored = sorted.find(
+      (p) => p.id !== savedPlayerId && !state.game.currentRound[p.id]
+    );
+    const targetId = nextUnscored ? nextUnscored.id : savedPlayerId;
+    dockedContext = createScoringContext(targetId);
+    render();
+  }
+
+  function openScoreForPlayer(playerId) {
+    if (isSplitView()) {
+      selectDockedPlayer(playerId);
+      return;
+    }
+    openScoreModal(playerId);
+  }
+
+  function openScoreModal(playerId) {
+    if (!state.game) return;
+    const player = state.game.players.find((p) => p.id === playerId);
+    if (!player) return;
+
+    modalContext = createScoringContext(playerId);
+    el.modalRoundLabel.textContent = `Round ${state.game.rounds.length + 1}`;
+    el.modalPlayerName.textContent = player.name;
+    el.scoreModal.classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    renderModalBody();
+    syncNavigationState();
+  }
+
+  function closeScoreModal() {
+    modalContext = null;
+    el.scoreModal.classList.add('hidden');
+    document.body.classList.remove('modal-open');
+    syncNavigationState();
+  }
+
+  function renderModalBody() {
+    if (!modalContext) return;
+    renderCalculatorInto(modalContext, {
+      prefix: 'modal',
+      body: el.modalBody,
+      liveScore: el.modalLiveScore,
+      btnSecondary: el.btnModalSecondary,
+      btnBust: el.btnModalBust
+    });
+  }
+
+  function saveModalScore() {
+    if (!modalContext || !state.game) return;
+    commitScoringContext(modalContext);
     closeScoreModal();
     render();
   }
@@ -928,9 +1153,50 @@
 
     const trigger = e.target.closest('[data-open-calc]');
     if (trigger) {
-      openScoreModal(trigger.getAttribute('data-open-calc'));
+      openScoreForPlayer(trigger.getAttribute('data-open-calc'));
     }
   });
+
+  function handleCommitRound() {
+    if (state.view !== 'game' || !state.game) return;
+    if (state.game.players.length === 0) return;
+    const preset = GAME_PRESETS[state.game.presetId] || GAME_PRESETS.flip7;
+    const winState = preset.evaluateWinCondition(getPlayerTotals(state.game), state.game.targetScore);
+
+    if (winState.status === 'winner') {
+      openConfirm(
+        'Start a New Game?',
+        'Clear players and scores to start a fresh match?',
+        'New Game',
+        () => {
+          state.game.players = [];
+          state.game.rounds = [];
+          state.game.currentRound = {};
+          state.setupPlayers = [];
+          dockedContext = null;
+          render();
+        }
+      );
+      return;
+    }
+
+    // Commit current round (unscored players default to 0)
+    const roundScores = {};
+    for (const p of state.game.players) {
+      roundScores[p.id] = state.game.currentRound[p.id] || {
+        points: 0,
+        busted: false,
+        flip7Bonus: false
+      };
+    }
+    state.game.rounds.push({
+      timestamp: Date.now(),
+      scores: roundScores
+    });
+    state.game.currentRound = {};
+    dockedContext = null;
+    render();
+  }
 
   el.btnPrimaryAction.addEventListener('click', () => {
     if (state.view === 'setup') {
@@ -946,55 +1212,25 @@
         rounds: [],
         currentRound: {}
       };
+      dockedContext = null;
       state.activeTab = 'scoreboard';
       state.view = 'game';
       render();
       return;
     }
 
-    if (state.view === 'game' && state.game) {
-      if (state.game.players.length === 0) return;
-      const preset = GAME_PRESETS[state.game.presetId] || GAME_PRESETS.flip7;
-      const winState = preset.evaluateWinCondition(getPlayerTotals(state.game), state.game.targetScore);
-
-      if (winState.status === 'winner') {
-        openConfirm(
-          'Start a New Game?',
-          'Clear players and scores to start a fresh match?',
-          'New Game',
-          () => {
-            state.game.players = [];
-            state.game.rounds = [];
-            state.game.currentRound = {};
-            state.setupPlayers = [];
-            render();
-          }
-        );
-        return;
-      }
-
-      // Commit current round (unscored players default to 0)
-      const roundScores = {};
-      for (const p of state.game.players) {
-        roundScores[p.id] = state.game.currentRound[p.id] || {
-          points: 0,
-          busted: false,
-          flip7Bonus: false
-        };
-      }
-      state.game.rounds.push({
-        timestamp: Date.now(),
-        scores: roundScores
-      });
-      state.game.currentRound = {};
-      render();
-    }
+    handleCommitRound();
   });
+
+  if (el.btnCommitRound) {
+    el.btnCommitRound.addEventListener('click', handleCommitRound);
+  }
 
   el.btnUndo.addEventListener('click', () => {
     if (!state.game || state.game.rounds.length === 0) return;
     const lastRound = state.game.rounds.pop();
     state.game.currentRound = lastRound.scores || {};
+    dockedContext = null;
     render();
   });
 
@@ -1009,12 +1245,13 @@
         state.game.rounds = [];
         state.game.currentRound = {};
         state.setupPlayers = [];
+        dockedContext = null;
         render();
       }
     );
   });
 
-  // Modal Interactions
+  // Portrait Modal Interactions
   el.btnCloseModal.addEventListener('click', closeScoreModal);
   el.scoreModal.addEventListener('click', (e) => {
     if (e.target === el.scoreModal) closeScoreModal();
@@ -1023,109 +1260,64 @@
   el.btnModalSave.addEventListener('click', saveModalScore);
 
   el.btnModalBust.addEventListener('click', () => {
-    if (!modalContext || modalContext.type !== 'flip7') return;
-    const draft = modalContext.draft;
-    const isCurrentlyBusted = Boolean(draft.manualBust || (draft.duplicateNumbers && draft.duplicateNumbers.length > 0));
-    if (isCurrentlyBusted) {
-      draft.manualBust = false;
-      draft.duplicateNumbers = [];
-    } else {
-      draft.manualBust = true;
-    }
+    toggleContextBust(modalContext);
     renderModalBody();
   });
 
   el.btnModalSecondary.addEventListener('click', () => {
-    if (!modalContext) return;
-    if (modalContext.type === 'flip7') {
-      modalContext.draft.numbers = [];
-      modalContext.draft.duplicateNumbers = [];
-      modalContext.draft.modifiers = [];
-      modalContext.draft.manualBust = false;
-      modalContext.draft.manualScore = 0;
-    } else {
-      modalContext.points = 0;
-    }
+    clearContextDraft(modalContext);
     renderModalBody();
   });
 
   el.modalBody.addEventListener('click', (e) => {
-    if (!modalContext) return;
-
-    if (modalContext.type === 'flip7') {
-      const modeBtn = e.target.closest('[data-entry-mode]');
-      if (modeBtn) {
-        modalContext.draft.entryMode = modeBtn.getAttribute('data-entry-mode');
-        renderModalBody();
-        return;
-      }
-
-      const bustBtn = e.target.closest('[data-toggle-bust]');
-      if (bustBtn) {
-        modalContext.draft.manualBust = !modalContext.draft.manualBust;
-        if (!modalContext.draft.manualBust) {
-          modalContext.draft.duplicateNumbers = [];
-        }
-        renderModalBody();
-        return;
-      }
-
-      const numBtn = e.target.closest('[data-flip-num]');
-      if (numBtn) {
-        const n = parseInt(numBtn.getAttribute('data-flip-num'), 10);
-        const draft = modalContext.draft;
-        const inNums = draft.numbers.includes(n);
-        const inDups = draft.duplicateNumbers.includes(n);
-
-        // 3-state cycle: unselected -> selected -> duplicate bust -> unselected
-        if (!inNums && !inDups) {
-          draft.numbers.push(n);
-        } else if (inNums && !inDups) {
-          draft.duplicateNumbers.push(n);
-        } else {
-          draft.numbers = draft.numbers.filter((x) => x !== n);
-          draft.duplicateNumbers = draft.duplicateNumbers.filter((x) => x !== n);
-        }
-        renderModalBody();
-        return;
-      }
-
-      const modBtn = e.target.closest('[data-flip-mod]');
-      if (modBtn) {
-        const mod = modBtn.getAttribute('data-flip-mod');
-        const mods = modalContext.draft.modifiers;
-        if (mods.includes(mod)) {
-          modalContext.draft.modifiers = mods.filter((m) => m !== mod);
-        } else {
-          mods.push(mod);
-        }
-        renderModalBody();
-      }
-    } else {
-      const deltaBtn = e.target.closest('[data-modal-delta]');
-      if (deltaBtn) {
-        const delta = parseInt(deltaBtn.getAttribute('data-modal-delta'), 10);
-        modalContext.points = (Number(modalContext.points) || 0) + delta;
-        renderModalBody();
-      }
-    }
+    handleCalculatorClick(e, modalContext, renderModalBody);
   });
 
   el.modalBody.addEventListener('input', (e) => {
-    if (!modalContext) return;
-    if (e.target.id === 'input-manual-score') {
-      const val = parseInt(e.target.value, 10);
-      modalContext.draft.manualScore = Number.isNaN(val) ? 0 : Math.max(0, val);
-      modalContext.draft.manualBust = false;
-      const calc = calculateFlip7Score(modalContext.draft);
-      el.modalLiveScore.textContent = `${calc.total} pts`;
-      el.modalLiveScore.classList.remove('busted');
-    } else if (e.target.id === 'input-generic-score') {
-      const val = parseInt(e.target.value, 10);
-      modalContext.points = Number.isNaN(val) ? 0 : val;
-      el.modalLiveScore.textContent = `${modalContext.points >= 0 ? '+' : ''}${modalContext.points} pts`;
-    }
+    handleCalculatorInput(e, modalContext, el.modalLiveScore);
   });
+
+  // Landscape / Wide Docked Scoring Panel Interactions
+  if (el.btnDockedSave) {
+    el.btnDockedSave.addEventListener('click', saveDockedScore);
+  }
+
+  if (el.btnDockedBust) {
+    el.btnDockedBust.addEventListener('click', () => {
+      toggleContextBust(dockedContext);
+      renderDockedPanel();
+    });
+  }
+
+  if (el.btnDockedSecondary) {
+    el.btnDockedSecondary.addEventListener('click', () => {
+      clearContextDraft(dockedContext);
+      renderDockedPanel();
+    });
+  }
+
+  if (el.dockedBody) {
+    el.dockedBody.addEventListener('click', (e) => {
+      handleCalculatorClick(e, dockedContext, renderDockedPanel);
+    });
+
+    el.dockedBody.addEventListener('input', (e) => {
+      handleCalculatorInput(e, dockedContext, el.dockedLiveScore);
+    });
+  }
+
+  // Smoothly transition between portrait modal and landscape/wide docked panel on resize/rotation
+  if (splitMediaQuery && typeof splitMediaQuery.addEventListener === 'function') {
+    splitMediaQuery.addEventListener('change', (e) => {
+      if (e.matches && isScoreModalOpen()) {
+        const activeId = modalContext ? modalContext.playerId : null;
+        closeScoreModal();
+        if (activeId) {
+          selectDockedPlayer(activeId);
+        }
+      }
+    });
+  }
 
   // Confirm modal
   el.btnConfirmCancel.addEventListener('click', closeConfirm);

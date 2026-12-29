@@ -437,6 +437,94 @@ body.modal-open {
   }
 }
 
+/* Split-Screen Landscape (Unfolded iPhone Duo) & Desktop Wide Layout */
+.game-split-layout {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.game-left-col {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.game-right-col {
+  display: none;
+  min-width: 0;
+}
+
+@media (min-width: 700px) and (orientation: landscape), (min-width: 1024px) {
+  .game-split-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 44%) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .game-right-col {
+    display: block;
+    position: sticky;
+    top: 74px;
+    min-width: 0;
+  }
+
+  .docked-sheet {
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 104px);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+  }
+
+  .docked-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 44px 20px;
+    min-height: 280px;
+  }
+
+  .docked-empty h3 {
+    margin: 2px 0 0;
+    font-size: 1.08rem;
+  }
+
+  .docked-calc {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: calc(100dvh - 104px);
+    overflow: hidden;
+  }
+
+  .docked-calc .modal-footer {
+    padding: 12px 14px;
+  }
+
+  /* Selected player highlight in left column */
+  .player-row-card.selected-player {
+    border-color: rgba(56, 189, 248, 0.72);
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(24, 29, 40, 0.92));
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 8px 24px rgba(14, 165, 233, 0.16);
+  }
+
+  /* Ensure overlay score-modal stays hidden in split-screen mode */
+  #score-modal {
+    display: none !important;
+  }
+}
+
 /* Desktop / Duo Open Landscape (>= 1024px) */
 @media (min-width: 1024px) {
   body {
@@ -450,7 +538,7 @@ body.modal-open {
   }
 
   .app-shell {
-    max-width: 1120px;
+    max-width: 1180px;
     margin: 0 auto;
     gap: 20px;
   }
@@ -497,22 +585,21 @@ body.modal-open {
     gap: 16px;
   }
 
-  .mobile-tabs {
-    display: none !important;
+  .game-split-layout {
+    grid-template-columns: minmax(320px, 43%) minmax(0, 1fr);
+    gap: 22px;
   }
 
-  .game-panels {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: 18px;
-    align-items: start;
+  .game-right-col {
+    top: 84px;
   }
 
-  .game-panels .panel {
-    display: block !important;
+  .docked-sheet,
+  .docked-calc {
+    max-height: calc(100dvh - 116px);
   }
 
-  .bottom-bar {
+  .bottom-bar:not(.game-commit-bar) {
     position: sticky;
     bottom: 16px;
     max-width: 560px;

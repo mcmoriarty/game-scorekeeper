@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <!-- Main Scrollable Column (Left column on <= 1023px, full width on >= 1024px) -->
@@ -104,37 +104,87 @@
           <!-- Winner / Sudden Death Banner -->
           <div id="game-status-banner" class="card status-banner hidden"></div>
 
-          <!-- Mobile View Tabs (Hidden on >= 1024px where panels show side-by-side) -->
-          <div class="segmented-control liquid-glass-subtle mobile-tabs" role="tablist">
-            <button id="tab-scoreboard" class="seg-btn active" type="button" role="tab" aria-selected="true">Leaderboard</button>
-            <button id="tab-history" class="seg-btn" type="button" role="tab" aria-selected="false">Round History</button>
-          </div>
+          <div class="game-split-layout">
+            <!-- Left Column: Tabs, Leaderboard / History, and Commit Round -->
+            <div class="game-left-col">
+              <div class="segmented-control liquid-glass-subtle" role="tablist">
+                <button id="tab-scoreboard" class="seg-btn active" type="button" role="tab" aria-selected="true">Leaderboard</button>
+                <button id="tab-history" class="seg-btn" type="button" role="tab" aria-selected="false">Round History</button>
+              </div>
 
-          <div class="game-panels">
-            <!-- Scoreboard Panel -->
-            <div id="panel-scoreboard" class="panel">
-              <div id="leaderboard-list" class="leaderboard-list">
-                <!-- Player score cards rendered here -->
+              <div class="game-panels">
+                <!-- Scoreboard Panel -->
+                <div id="panel-scoreboard" class="panel">
+                  <div id="leaderboard-list" class="leaderboard-list">
+                    <!-- Player score cards rendered here -->
+                  </div>
+                </div>
+
+                <!-- Round History Panel -->
+                <div id="panel-history" class="panel hidden">
+                  <div class="card history-card">
+                    <div class="card-header">
+                      <h2>Round-by-Round</h2>
+                      <span id="history-round-count" class="muted">0 rounds</span>
+                    </div>
+                    <div id="history-table-wrap" class="table-wrap">
+                      <!-- Table rendered here -->
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Sticky Commit Round Action Bar -->
+              <div id="game-commit-bar" class="bottom-bar game-commit-bar">
+                <div class="liquid-glass bottom-bar-inner">
+                  <button id="btn-commit-round" class="liquid-btn primary-glass full-width" type="button">
+                    Commit Round
+                  </button>
+                </div>
               </div>
             </div>
 
-            <!-- Round History Panel -->
-            <div id="panel-history" class="panel hidden">
-              <div class="card history-card">
-                <div class="card-header">
-                  <h2>Round-by-Round</h2>
-                  <span id="history-round-count" class="muted">0 rounds</span>
+            <!-- Right Column: Docked Scoring Panel (Landscape / Wide >= 700px) -->
+            <aside id="docked-scoring-panel" class="game-right-col" aria-label="Round Scoring Panel">
+              <div class="docked-sheet card">
+                <div id="docked-empty" class="docked-empty">
+                  <div class="empty-state-icon" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+                  </div>
+                  <h3>Scoring Panel</h3>
+                  <p class="muted">Add a player on the left to start scoring</p>
                 </div>
-                <div id="history-table-wrap" class="table-wrap">
-                  <!-- Table rendered here -->
+
+                <div id="docked-calc" class="docked-calc hidden">
+                  <div class="modal-header liquid-glass">
+                    <div class="modal-header-left">
+                      <div class="modal-title-group">
+                        <span id="docked-round-label" class="muted small">Round 1</span>
+                        <h2 id="docked-player-name">Player</h2>
+                      </div>
+                    </div>
+                    <div class="modal-header-right">
+                      <div id="docked-live-score" class="live-score-pill">0 pts</div>
+                    </div>
+                  </div>
+
+                  <div id="docked-body" class="modal-body">
+                    <!-- Dynamically populated for Flip 7 or Generic mode -->
+                  </div>
+
+                  <div class="modal-footer liquid-glass">
+                    <button id="btn-docked-secondary" class="liquid-btn" type="button">Clear</button>
+                    <button id="btn-docked-bust" class="liquid-btn danger-tint hidden" type="button">Bust (0)</button>
+                    <button id="btn-docked-save" class="liquid-btn primary-glass flex-1" type="button">Save Score</button>
+                  </div>
                 </div>
               </div>
-            </div>
+            </aside>
           </div>
         </section>
       </main>
 
-      <!-- Sticky Liquid Glass Action Bar (Inside #app-scroll so it never collides with Duo Rail) -->
+      <!-- Sticky Liquid Glass Setup Action Bar -->
       <footer id="bottom-bar" class="bottom-bar hidden">
         <div class="liquid-glass bottom-bar-inner">
           <button id="btn-primary-action" class="liquid-btn primary-glass full-width" type="button">
@@ -166,7 +216,7 @@
     </div>
   </nav>
 
-  <!-- FLIP 7 / GENERIC ROUND SCORING MODAL -->
+  <!-- FLIP 7 / GENERIC ROUND SCORING MODAL (Portrait / Closed Duo < 700px) -->
   <div id="score-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-player-name">
     <div class="modal-sheet">
       <div class="modal-header liquid-glass">
@@ -213,6 +263,6 @@
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
   </div>
 
-  <script src="./app.js?v=10"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>
