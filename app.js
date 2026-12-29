@@ -260,6 +260,7 @@
     modalBody: document.getElementById('modal-body'),
     btnCloseModal: document.getElementById('btn-close-modal'),
     btnModalSecondary: document.getElementById('btn-modal-secondary'),
+    btnModalBust: document.getElementById('btn-modal-bust'),
     btnModalSave: document.getElementById('btn-modal-save'),
 
     confirmModal: document.getElementById('confirm-modal'),
@@ -543,12 +544,14 @@
     el.modalRoundLabel.textContent = `Round ${state.game.rounds.length + 1}`;
     el.modalPlayerName.textContent = player.name;
     el.scoreModal.classList.remove('hidden');
+    document.body.classList.add('modal-open');
     renderModalBody();
   }
 
   function closeScoreModal() {
     modalContext = null;
     el.scoreModal.classList.add('hidden');
+    document.body.classList.remove('modal-open');
   }
 
   function renderModalBody() {
@@ -561,6 +564,10 @@
       el.modalLiveScore.textContent = calc.busted ? 'BUST (0)' : `${calc.total} pts`;
       el.modalLiveScore.classList.toggle('busted', calc.busted);
       el.btnModalSecondary.textContent = 'Clear';
+      el.btnModalBust.classList.remove('hidden');
+      el.btnModalBust.textContent = calc.busted ? 'Unbust' : 'Bust (0)';
+      el.btnModalBust.classList.toggle('danger-glass', calc.busted);
+      el.btnModalBust.classList.toggle('danger-tint', !calc.busted);
 
       const isManual = draft.entryMode === 'manual';
 
@@ -598,9 +605,6 @@
             <button class="seg-btn ${!isManual ? 'active' : ''}" type="button" data-entry-mode="cards">Card Calculator</button>
             <button class="seg-btn ${isManual ? 'active' : ''}" type="button" data-entry-mode="manual">Manual Entry</button>
           </div>
-          <button class="liquid-btn pill-btn ${draft.manualBust ? 'danger-glass' : 'danger-tint'}" type="button" data-toggle-bust="1">
-            ${draft.manualBust ? 'Unbust' : 'Bust (0)'}
-          </button>
         </div>
 
         <div class="breakdown-box">
@@ -640,6 +644,7 @@
       el.modalLiveScore.textContent = `${modalContext.points >= 0 ? '+' : ''}${modalContext.points} pts`;
       el.modalLiveScore.classList.remove('busted');
       el.btnModalSecondary.textContent = 'Zero';
+      el.btnModalBust.classList.add('hidden');
 
       el.modalBody.innerHTML = `
         <div class="manual-entry-box">
@@ -876,6 +881,19 @@
   });
 
   el.btnModalSave.addEventListener('click', saveModalScore);
+
+  el.btnModalBust.addEventListener('click', () => {
+    if (!modalContext || modalContext.type !== 'flip7') return;
+    const draft = modalContext.draft;
+    const isCurrentlyBusted = Boolean(draft.manualBust || (draft.duplicateNumbers && draft.duplicateNumbers.length > 0));
+    if (isCurrentlyBusted) {
+      draft.manualBust = false;
+      draft.duplicateNumbers = [];
+    } else {
+      draft.manualBust = true;
+    }
+    renderModalBody();
+  });
 
   el.btnModalSecondary.addEventListener('click', () => {
     if (!modalContext) return;

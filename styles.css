@@ -192,7 +192,7 @@ input {
   max-width: 560px;
   margin: 0 auto;
   min-height: 100dvh;
-  padding-top: calc(env(safe-area-inset-top, 0px) + 16px);
+  padding-top: calc(var(--top-clearance, env(safe-area-inset-top, 0px)) + 16px);
   padding-left: calc(env(safe-area-inset-left, 0px) + 14px);
   padding-right: calc(env(safe-area-inset-right, 0px) + 14px);
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
@@ -200,7 +200,7 @@ input {
 
 .floating-header {
   position: sticky;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(var(--top-clearance, env(safe-area-inset-top, 0px)) + 12px);
   z-index: 40;
   display: flex;
   align-items: center;
@@ -212,26 +212,27 @@ input {
   margin-bottom: 18px;
 }
 
-@media (display-mode: standalone) {
+@media (max-width: 768px), (pointer: coarse), (display-mode: standalone) {
+  :root {
+    --top-clearance: max(calc(env(safe-area-inset-top, 0px) + 12px), 72px);
+    --modal-top-clearance: max(calc(env(safe-area-inset-top, 0px) + 32px), 96px);
+  }
+
   body::before {
     content: "";
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    height: max(env(safe-area-inset-top, 0px), 64px);
+    height: var(--top-clearance);
     background: var(--bg);
     z-index: 80;
     pointer-events: none;
   }
+}
 
-  .app-shell {
-    padding-top: calc(max(env(safe-area-inset-top, 0px), 64px) + 12px);
-  }
-
-  .floating-header {
-    top: calc(max(env(safe-area-inset-top, 0px), 64px) + 8px);
-  }
+body.modal-open {
+  overflow: hidden;
 }
 
 .header-left {
@@ -717,13 +718,13 @@ input {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0;
+  padding: var(--modal-top-clearance, calc(env(safe-area-inset-top, 0px) + 48px)) 0 0;
 }
 
 .modal-sheet {
   width: 100%;
   max-width: 560px;
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 20px);
+  max-height: 100%;
   background: var(--bg-elevated);
   border-top-left-radius: 28px;
   border-top-right-radius: 28px;
@@ -733,12 +734,6 @@ input {
   flex-direction: column;
   overflow: hidden;
   animation: slideUp 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@media (display-mode: standalone) {
-  .modal-sheet {
-    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 64px) - 16px);
-  }
 }
 
 @keyframes slideUp {
@@ -756,11 +751,19 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 14px 16px;
   border-radius: 0;
   border-left: none;
   border-right: none;
   border-top: none;
+}
+
+.modal-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
 .modal-header h2 {
@@ -772,6 +775,7 @@ input {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .live-score-pill {
