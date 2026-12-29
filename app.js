@@ -18,7 +18,7 @@
       allowCustomTarget: false,
       calculatorType: 'flip7',
       minPlayers: 2,
-      defaultPlayers: ['Player 1', 'Player 2'],
+      defaultPlayers: [],
       evaluateWinCondition(players, targetScore) {
         const totals = players.map((p) => ({ id: p.id, name: p.name, total: p.total }));
         const maxScore = Math.max(...totals.map((p) => p.total), 0);
@@ -42,7 +42,7 @@
       allowCustomTarget: true,
       calculatorType: 'generic',
       minPlayers: 1,
-      defaultPlayers: ['Player 1', 'Player 2'],
+      defaultPlayers: [],
       evaluateWinCondition(players, targetScore) {
         if (!targetScore || targetScore <= 0) {
           return { status: 'playing', leaders: [], maxScore: 0 };
@@ -158,7 +158,7 @@
     return {
       view: 'home', // 'home' | 'setup' | 'game'
       setupPresetId: 'flip7',
-      setupPlayers: ['Player 1', 'Player 2'],
+      setupPlayers: [],
       setupTarget: 200,
       activeTab: 'scoreboard', // 'scoreboard' | 'history'
       game: null
@@ -409,22 +409,29 @@
       el.inputTargetScore.value = state.setupTarget;
     }
 
-    el.setupPlayerList.innerHTML = state.setupPlayers
-      .map(
-        (name, idx) => `
-        <li class="player-chip">
-          <span class="player-chip-name">${escapeHtml(name)}</span>
-          <button class="chip-remove" type="button" data-remove-player="${idx}" aria-label="Remove ${escapeHtml(name)}">×</button>
-        </li>
-      `
-      )
-      .join('');
+    if (state.setupPlayers.length === 0) {
+      el.setupPlayerList.innerHTML = `<li class="empty-hint muted">No players added yet. Add players above to begin.</li>`;
+    } else {
+      el.setupPlayerList.innerHTML = state.setupPlayers
+        .map(
+          (name, idx) => `
+          <li class="player-chip">
+            <span class="player-chip-name">${escapeHtml(name)}</span>
+            <button class="chip-remove" type="button" data-remove-player="${idx}" aria-label="Remove ${escapeHtml(name)}">×</button>
+          </li>
+        `
+        )
+        .join('');
+    }
   }
 
   function renderGame(preset) {
     const game = state.game;
     const playersWithTotals = getPlayerTotals(game);
-    const winState = preset.evaluateWinCondition(playersWithTotals, game.targetScore);
+    const winState =
+      game.players.length > 0
+        ? preset.evaluateWinCondition(playersWithTotals, game.targetScore)
+        : { status: 'playing', leaders: [], maxScore: 0 };
 
     // Status Banner (Winner or Sudden Death)
     if (winState.status === 'winner') {
@@ -458,30 +465,66 @@
     el.panelScoreboard.classList.toggle('hidden', !isBoard);
     el.panelHistory.classList.toggle('hidden', isBoard);
 
-    // Leaderboard sorted by total score descending
-    const sorted = [...playersWithTotals].sort((a, b) => b.total - a.total);
-    const topScore = sorted.length > 0 ? sorted[0].total : 0;
+    // Leaderboard sorted by total score descending (or empty state when 0 players)
+    const totalPlayers = game.players.length;
+    if (totalPlayers === 0) {
+      el.leaderboardList.innerHTML = `
+        <div class="card empty-state-card">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          </div>
+          <h3>No players yet</h3>
+          <p class="muted">Add players to start Round 1</p>
+          <form class="inline-add-player-form" data-inline-add-form>
+            <input id="input-inline-player-name" class="text-input" type="text" maxlength="24" placeholder="Enter player name…" autocomplete="off" />
+            <button class="liquid-btn primary-glass" type="submit">+ Add Player</button>
+          </form>
+        </div>
+      `;
+    } else {
+      const sorted = [...playersWithTotals].sort((a, b) => b.total - a.total);
+      const topScore = sorted.length > 0 ? sorted[0].total : 0;
 
-    el.leaderboardList.innerHTML = sorted
-      .map((p, idx) => {
-        const draft = game.currentRound[p.id];
-        const hasDraft = Boolean(draft);
-        const isLeader = topScore > 0 && p.total === topScore;
-        let statusLine = 'Tap to score round';
-        if (hasDraft) {
-          if (draft.busted) {
-            statusLine = 'Round: BUST (0)';
-          } else if (draft.flip7Bonus) {
-            statusLine = `Round: +${draft.points} ★ Flip 7`;
-          } else {
-            statusLine = `Round: ${draft.points >= 0 ? '+' : ''}${draft.points}`;
+      const rowsHtml = sorted
+        .map((p, idx) => {
+          const draft = game.currentRound[p.id];
+          const hasDraft = Boolean(draft);
+          const isLeader = topScore > 0 && p.total === topScore;
+          let statusLine = 'Tap to score round';
+          if (hasDraft) {
+            if (draft.busted) {
+              statusLine = 'Round: BUST (0)';
+            } else if (draft.flip7Bonus) {
+              statusLine = `Round: +${draft.points} ★ Flip 7`;
+            } else {
+              statusLine = `Round: ${draft.points >= 0 ? '+' : ''}${draft.points}`;
+            }
           }
-        }
 
-        if (preset.calculatorType === 'generic') {
+          if (preset.calculatorType === 'generic') {
+            return `
+              <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}">
+                <div class="player-row-left" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;flex:1;">
+                  <div class="rank-pill">${idx + 1}</div>
+                  <div class="player-info">
+                    <div class="player-name">${escapeHtml(p.name)}</div>
+                    <div class="player-round-status">${escapeHtml(statusLine)}</div>
+                  </div>
+                </div>
+                <div class="player-row-right">
+                  <div class="quick-adjust">
+                    <button class="liquid-btn icon-btn" type="button" data-quick-delta="-1" data-player-id="${escapeHtml(p.id)}" aria-label="Subtract 1">−</button>
+                    <div class="player-total">${p.total}</div>
+                    <button class="liquid-btn icon-btn" type="button" data-quick-delta="1" data-player-id="${escapeHtml(p.id)}" aria-label="Add 1">+</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
           return `
-            <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}">
-              <div class="player-row-left" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;flex:1;">
+            <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;">
+              <div class="player-row-left">
                 <div class="rank-pill">${idx + 1}</div>
                 <div class="player-info">
                   <div class="player-name">${escapeHtml(p.name)}</div>
@@ -489,40 +532,35 @@
                 </div>
               </div>
               <div class="player-row-right">
-                <div class="quick-adjust">
-                  <button class="liquid-btn icon-btn" type="button" data-quick-delta="-1" data-player-id="${escapeHtml(p.id)}" aria-label="Subtract 1">−</button>
-                  <div class="player-total">${p.total}</div>
-                  <button class="liquid-btn icon-btn" type="button" data-quick-delta="1" data-player-id="${escapeHtml(p.id)}" aria-label="Add 1">+</button>
-                </div>
+                <div class="player-total">${p.total}</div>
+                <button class="liquid-btn pill-btn ${hasDraft ? '' : 'primary-glass'}" type="button" data-open-calc="${escapeHtml(p.id)}">
+                  ${hasDraft ? 'Edit' : 'Score'}
+                </button>
               </div>
             </div>
           `;
-        }
+        })
+        .join('');
 
-        return `
-          <div class="player-row-card ${isLeader ? 'leader' : ''} ${hasDraft ? 'scored-this-round' : ''}" data-open-calc="${escapeHtml(p.id)}" style="cursor:pointer;">
-            <div class="player-row-left">
-              <div class="rank-pill">${idx + 1}</div>
-              <div class="player-info">
-                <div class="player-name">${escapeHtml(p.name)}</div>
-                <div class="player-round-status">${escapeHtml(statusLine)}</div>
-              </div>
-            </div>
-            <div class="player-row-right">
-              <div class="player-total">${p.total}</div>
-              <button class="liquid-btn pill-btn ${hasDraft ? '' : 'primary-glass'}" type="button" data-open-calc="${escapeHtml(p.id)}">
-                ${hasDraft ? 'Edit' : 'Score'}
-              </button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+      const addMoreHtml =
+        game.rounds.length === 0
+          ? `
+            <form class="card inline-add-more-card" data-inline-add-form>
+              <input id="input-inline-player-name" class="text-input" type="text" maxlength="24" placeholder="Add another player…" autocomplete="off" />
+              <button class="liquid-btn" type="submit">+ Add</button>
+            </form>
+          `
+          : '';
+
+      el.leaderboardList.innerHTML = rowsHtml + addMoreHtml;
+    }
 
     // Bottom primary button
     const scoredCount = Object.keys(game.currentRound).length;
-    const totalPlayers = game.players.length;
-    if (winState.status === 'winner') {
+    if (totalPlayers === 0) {
+      el.btnPrimaryAction.textContent = 'Add players to begin';
+      el.btnPrimaryAction.disabled = true;
+    } else if (winState.status === 'winner') {
       el.btnPrimaryAction.textContent = 'Start New Game';
       el.btnPrimaryAction.disabled = false;
     } else {
@@ -772,9 +810,7 @@
 
     state.setupPresetId = preset.id;
     state.setupTarget = preset.defaultTarget;
-    if (!state.setupPlayers || state.setupPlayers.length < preset.minPlayers) {
-      state.setupPlayers = [...preset.defaultPlayers];
-    }
+    state.setupPlayers = [];
     state.view = 'setup';
     render();
   });
@@ -854,6 +890,25 @@
     render();
   });
 
+  el.leaderboardList.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-inline-add-form]');
+    if (!form || !state.game) return;
+    e.preventDefault();
+    const input = form.querySelector('#input-inline-player-name');
+    const name = input ? input.value.trim() : '';
+    if (!name) {
+      if (input) input.focus();
+      return;
+    }
+    state.game.players.push({
+      id: `p_${Date.now()}_${state.game.players.length}`,
+      name
+    });
+    render();
+    const nextInput = el.leaderboardList.querySelector('#input-inline-player-name');
+    if (nextInput) nextInput.focus();
+  });
+
   el.leaderboardList.addEventListener('click', (e) => {
     const quickBtn = e.target.closest('[data-quick-delta]');
     if (quickBtn && state.game) {
@@ -898,17 +953,20 @@
     }
 
     if (state.view === 'game' && state.game) {
+      if (state.game.players.length === 0) return;
       const preset = GAME_PRESETS[state.game.presetId] || GAME_PRESETS.flip7;
       const winState = preset.evaluateWinCondition(getPlayerTotals(state.game), state.game.targetScore);
 
       if (winState.status === 'winner') {
         openConfirm(
           'Start a New Game?',
-          'Reset all scores to 0 and start a fresh match with the same players?',
+          'Clear players and scores to start a fresh match?',
           'New Game',
           () => {
+            state.game.players = [];
             state.game.rounds = [];
             state.game.currentRound = {};
+            state.setupPlayers = [];
             render();
           }
         );
@@ -944,11 +1002,13 @@
     if (!state.game) return;
     openConfirm(
       'Reset Current Game?',
-      'This will erase all round scores and reset everyone to 0.',
+      'This will clear all players and round scores so you can start fresh.',
       'Reset Game',
       () => {
+        state.game.players = [];
         state.game.rounds = [];
         state.game.currentRound = {};
+        state.setupPlayers = [];
         render();
       }
     );
