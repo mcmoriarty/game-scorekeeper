@@ -213,12 +213,24 @@ input {
 }
 
 @media (display-mode: standalone) {
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: max(env(safe-area-inset-top, 0px), 64px);
+    background: var(--bg);
+    z-index: 80;
+    pointer-events: none;
+  }
+
   .app-shell {
-    padding-top: calc(max(env(safe-area-inset-top, 0px), 48px) + 12px);
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 64px) + 12px);
   }
 
   .floating-header {
-    top: calc(max(env(safe-area-inset-top, 0px), 48px) + 8px);
+    top: calc(max(env(safe-area-inset-top, 0px), 64px) + 8px);
   }
 }
 
@@ -725,7 +737,7 @@ input {
 
 @media (display-mode: standalone) {
   .modal-sheet {
-    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 48px) - 16px);
+    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 64px) - 16px);
   }
 }
 
