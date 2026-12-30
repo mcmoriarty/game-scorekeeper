@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <!-- Main Scrollable Column (Left column on <= 1023px, full width on >= 1024px) -->
@@ -185,6 +185,103 @@
             </aside>
           </div>
         </section>
+
+        <!-- CATAN FAIR BOARD GENERATOR VIEW -->
+        <section id="view-catan" class="view hidden">
+          <div id="catan-warning-banner" class="card status-banner hidden"></div>
+
+          <div class="catan-split-layout">
+            <!-- Board Column -->
+            <div class="catan-board-col">
+              <div class="card catan-stage-card">
+                <div class="catan-stage-header">
+                  <span class="muted small">Tap any hex to lock/unlock before re-rolling</span>
+                  <button id="btn-catan-unlock" class="liquid-btn pill-btn hidden" type="button">Unlock All</button>
+                </div>
+                <div id="catan-board-wrap" class="catan-board-wrap">
+                  <!-- Crisp 19-hex SVG island rendered here -->
+                </div>
+                <!-- 1-Line Pip Fairness Readout -->
+                <div id="catan-fairness-bar" class="catan-fairness-bar" aria-label="Resource pip totals">
+                  <!-- Resource pip pills rendered here -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Controls Column (Docked right in landscape/desktop, stacked below on portrait) -->
+            <aside class="catan-controls-col" aria-label="Catan House Rule Controls">
+              <div class="card liquid-glass-panel catan-controls-card">
+                <div class="card-header">
+                  <h2>House Rules</h2>
+                  <span id="catan-meta-badge" class="badge">Balanced</span>
+                </div>
+
+                <div class="toggle-list">
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>No Adjacent 6s &amp; 8s</strong>
+                      <small class="muted">Prevent red numbers from touching</small>
+                    </span>
+                    <input id="opt-catan-no-adj-red" class="toggle-input" type="checkbox" checked />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>No Adjacent Same Resource</strong>
+                      <small class="muted">Spread terrain types evenly</small>
+                    </span>
+                    <input id="opt-catan-no-adj-res" class="toggle-input" type="checkbox" checked />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>No Adjacent Same Number</strong>
+                      <small class="muted">Avoid touching duplicate tokens</small>
+                    </span>
+                    <input id="opt-catan-no-adj-num" class="toggle-input" type="checkbox" />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>Balanced Pips</strong>
+                      <small class="muted">Cap intersection pips &amp; resource spread</small>
+                    </span>
+                    <input id="opt-catan-balanced-pips" class="toggle-input" type="checkbox" checked />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>Center Desert</strong>
+                      <small class="muted">Off = random desert placement</small>
+                    </span>
+                    <input id="opt-catan-center-desert" class="toggle-input" type="checkbox" />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+
+                  <label class="toggle-row">
+                    <span class="toggle-text">
+                      <strong>Show Coastal Ports</strong>
+                      <small class="muted">9 standard ports around rim</small>
+                    </span>
+                    <input id="opt-catan-ports" class="toggle-input" type="checkbox" checked />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+
+                <div class="catan-actions">
+                  <button id="btn-catan-generate" class="liquid-btn primary-glass full-width" type="button">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                    <span>Generate Fair Board</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
       </main>
 
       <!-- Sticky Liquid Glass Setup Action Bar -->
@@ -266,7 +363,7 @@
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
   </div>
 
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
   <script>
     (() => {
       const refreshBtn = document.getElementById('btn-refresh');

@@ -58,8 +58,498 @@
         }
         return { status: 'sudden_death', leaders, maxScore };
       }
+    },
+    catan: {
+      id: 'catan',
+      name: 'Catan Fair Board',
+      tagline: '19-hex island • House-rule solver & ports',
+      badgeText: '19-Hex Tool',
+      mode: 'catan',
+      defaultTarget: 0,
+      allowCustomTarget: false,
+      calculatorType: 'catan',
+      minPlayers: 0,
+      defaultPlayers: []
     }
   };
+
+  /* ==========================================================================
+     CATAN FAIR BOARD GENERATOR ENGINE (19-HEX POINTY-TOP ISLAND)
+     ========================================================================== */
+  const CATAN_HEX_RADIUS = 46;
+  const CATAN_HEX_COORDS = [
+    // Row 0 (3 hexes, r = -2)
+    { q: 0, r: -2 }, { q: 1, r: -2 }, { q: 2, r: -2 },
+    // Row 1 (4 hexes, r = -1)
+    { q: -1, r: -1 }, { q: 0, r: -1 }, { q: 1, r: -1 }, { q: 2, r: -1 },
+    // Row 2 (5 hexes, r = 0; index 9 is center (0, 0))
+    { q: -2, r: 0 }, { q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 },
+    // Row 3 (4 hexes, r = 1)
+    { q: -2, r: 1 }, { q: -1, r: 1 }, { q: 0, r: 1 }, { q: 1, r: 1 },
+    // Row 4 (3 hexes, r = 2)
+    { q: -2, r: 2 }, { q: -1, r: 2 }, { q: 0, r: 2 }
+  ];
+  const CATAN_CENTER_INDEX = 9;
+
+  function axialToPixel(q, r, radius = CATAN_HEX_RADIUS) {
+    return {
+      x: radius * Math.sqrt(3) * (q + r / 2),
+      y: radius * 1.5 * r
+    };
+  }
+
+  const CATAN_NEIGHBORS = CATAN_HEX_COORDS.map((a, idx) => {
+    const adj = [];
+    for (let j = 0; j < CATAN_HEX_COORDS.length; j++) {
+      if (idx === j) continue;
+      const b = CATAN_HEX_COORDS[j];
+      const dq = b.q - a.q;
+      const dr = b.r - a.r;
+      const dist = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+      if (dist === 1) adj.push(j);
+    }
+    return adj;
+  });
+
+  // Precompute all 54 exact geometric intersections (vertices) for pip balance checks
+  const CATAN_INTERSECTIONS = (() => {
+    const vertexMap = new Map();
+    CATAN_HEX_COORDS.forEach((coord, idx) => {
+      const center = axialToPixel(coord.q, coord.r, CATAN_HEX_RADIUS);
+      for (let c = 0; c < 6; c++) {
+        const angle = ((60 * c - 90) * Math.PI) / 180;
+        const vx = Math.round((center.x + CATAN_HEX_RADIUS * Math.cos(angle)) * 10);
+        const vy = Math.round((center.y + CATAN_HEX_RADIUS * Math.sin(angle)) * 10);
+        const key = `${vx},${vy}`;
+        if (!vertexMap.has(key)) vertexMap.set(key, []);
+        vertexMap.get(key).push(idx);
+      }
+    });
+    return Array.from(vertexMap.values()).filter((hexes) => hexes.length >= 2);
+  })();
+
+  const CATAN_RESOURCE_META = {
+    wood: {
+      label: 'Wood',
+      fill: '#1b5e3f',
+      fillDark: '#12422c',
+      stroke: '#34d399',
+      swatch: '#22c55e',
+      count: 4
+    },
+    brick: {
+      label: 'Brick',
+      fill: '#9a3b26',
+      fillDark: '#732919',
+      stroke: '#fb923c',
+      swatch: '#ea580c',
+      count: 3
+    },
+    sheep: {
+      label: 'Sheep',
+      fill: '#5a8739',
+      fillDark: '#3f6226',
+      stroke: '#bef264',
+      swatch: '#84cc16',
+      count: 4
+    },
+    wheat: {
+      label: 'Wheat',
+      fill: '#b88218',
+      fillDark: '#875c0d',
+      stroke: '#fde047',
+      swatch: '#eab308',
+      count: 4
+    },
+    ore: {
+      label: 'Ore',
+      fill: '#475569',
+      fillDark: '#313d4f',
+      stroke: '#cbd5e1',
+      swatch: '#94a3b8',
+      count: 3
+    },
+    desert: {
+      label: 'Desert',
+      fill: '#9b8764',
+      fillDark: '#736347',
+      stroke: '#e7d9bf',
+      swatch: '#c2b280',
+      count: 1
+    }
+  };
+
+  const CATAN_RESOURCE_POOL = [
+    'wood', 'wood', 'wood', 'wood',
+    'brick', 'brick', 'brick',
+    'sheep', 'sheep', 'sheep', 'sheep',
+    'wheat', 'wheat', 'wheat', 'wheat',
+    'ore', 'ore', 'ore',
+    'desert'
+  ];
+
+  const CATAN_NUMBER_POOL = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+  const CATAN_PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
+
+  // 9 evenly spaced coastal ports around the 18-tile sea rim (ring 3)
+  const CATAN_PORT_SLOTS = [
+    { q: 0, r: -3, landIdx: 0 },
+    { q: 2, r: -3, landIdx: 1 },
+    { q: 3, r: -2, landIdx: 6 },
+    { q: 3, r: 0, landIdx: 11 },
+    { q: 1, r: 2, landIdx: 15 },
+    { q: -1, r: 3, landIdx: 18 },
+    { q: -3, r: 3, landIdx: 16 },
+    { q: -3, r: 1, landIdx: 12 },
+    { q: -2, r: -1, landIdx: 3 }
+  ];
+
+  const CATAN_PORT_POOL = [
+    { type: 'any', ratio: '3:1', label: '3:1' },
+    { type: 'any', ratio: '3:1', label: '3:1' },
+    { type: 'any', ratio: '3:1', label: '3:1' },
+    { type: 'any', ratio: '3:1', label: '3:1' },
+    { type: 'wood', ratio: '2:1', label: 'Wood' },
+    { type: 'brick', ratio: '2:1', label: 'Brick' },
+    { type: 'sheep', ratio: '2:1', label: 'Sheep' },
+    { type: 'wheat', ratio: '2:1', label: 'Wheat' },
+    { type: 'ore', ratio: '2:1', label: 'Ore' }
+  ];
+
+  function createDefaultCatanState() {
+    return {
+      options: {
+        noAdjacentRed: true,
+        noAdjacentSameResource: true,
+        noAdjacentSameNumber: false,
+        balancedPips: true,
+        centerDesert: false,
+        showPorts: true
+      },
+      tiles: [],
+      ports: [],
+      lockedIndices: [],
+      warning: ''
+    };
+  }
+
+  function shuffleArray(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
+  function computeCatanMetrics(tiles) {
+    const resourcePips = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    for (const t of tiles) {
+      if (t && t.resource !== 'desert' && t.number) {
+        resourcePips[t.resource] = (resourcePips[t.resource] || 0) + (CATAN_PIPS[t.number] || 0);
+      }
+    }
+    let maxVertexPips = 0;
+    for (const hexIndices of CATAN_INTERSECTIONS) {
+      let sum = 0;
+      for (const idx of hexIndices) {
+        const t = tiles[idx];
+        if (t && t.number) sum += CATAN_PIPS[t.number] || 0;
+      }
+      if (sum > maxVertexPips) maxVertexPips = sum;
+    }
+    return { resourcePips, maxVertexPips };
+  }
+
+  function evaluateCatanViolations(tiles, options) {
+    const violations = [];
+
+    if (options.centerDesert && tiles[CATAN_CENTER_INDEX]?.resource !== 'desert') {
+      violations.push('Center Desert');
+    }
+
+    let adjRed = false;
+    let adjRes = false;
+    let adjNum = false;
+    for (let i = 0; i < tiles.length; i++) {
+      const a = tiles[i];
+      if (!a) continue;
+      for (const j of CATAN_NEIGHBORS[i]) {
+        if (j <= i) continue;
+        const b = tiles[j];
+        if (!b) continue;
+        if (options.noAdjacentSameResource && a.resource === b.resource) {
+          adjRes = true;
+        }
+        if (
+          options.noAdjacentRed &&
+          (a.number === 6 || a.number === 8) &&
+          (b.number === 6 || b.number === 8)
+        ) {
+          adjRed = true;
+        }
+        if (options.noAdjacentSameNumber && a.number !== null && a.number === b.number) {
+          adjNum = true;
+        }
+      }
+    }
+    if (adjRed) violations.push('Adjacent 6s & 8s');
+    if (adjRes) violations.push('Adjacent Same Resource');
+    if (adjNum) violations.push('Adjacent Same Number');
+
+    if (options.balancedPips) {
+      const { resourcePips, maxVertexPips } = computeCatanMetrics(tiles);
+      const fourHexFair = ['wood', 'sheep', 'wheat'].every(
+        (r) => resourcePips[r] >= 9 && resourcePips[r] <= 15
+      );
+      const threeHexFair = ['brick', 'ore'].every(
+        (r) => resourcePips[r] >= 7 && resourcePips[r] <= 12
+      );
+      if (maxVertexPips > 12 || !fourHexFair || !threeHexFair) {
+        violations.push('Balanced Pips');
+      }
+    }
+
+    return violations;
+  }
+
+  function generateFairCatanBoard(options, existingTiles = [], lockedIndices = []) {
+    const MAX_ATTEMPTS = 2000;
+    const lockedSet = new Set(
+      (lockedIndices || []).filter(
+        (i) => Number.isInteger(i) && i >= 0 && i < 19 && existingTiles[i]
+      )
+    );
+
+    // Build remaining resource and number pools after respecting locked tiles
+    const remainingResources = CATAN_RESOURCE_POOL.slice();
+    const remainingNumbers = CATAN_NUMBER_POOL.slice();
+    let lockedDesertIndex = -1;
+
+    for (const idx of lockedSet) {
+      const t = existingTiles[idx];
+      const rPos = remainingResources.indexOf(t.resource);
+      if (rPos !== -1) remainingResources.splice(rPos, 1);
+      if (t.resource === 'desert') {
+        lockedDesertIndex = idx;
+      } else if (t.number !== null) {
+        const nPos = remainingNumbers.indexOf(t.number);
+        if (nPos !== -1) remainingNumbers.splice(nPos, 1);
+      }
+    }
+
+    const unlockedIndices = [];
+    for (let i = 0; i < 19; i++) {
+      if (!lockedSet.has(i)) unlockedIndices.push(i);
+    }
+
+    function buildTerrainAssignment() {
+      const terrains = new Array(19).fill(null);
+      for (const idx of lockedSet) {
+        terrains[idx] = existingTiles[idx].resource;
+      }
+
+      const pool = remainingResources.slice();
+      const openSlots = unlockedIndices.slice();
+
+      // Honor Center Desert if enabled and center isn't locked to another resource
+      if (
+        options.centerDesert &&
+        lockedDesertIndex === -1 &&
+        !lockedSet.has(CATAN_CENTER_INDEX)
+      ) {
+        const dPos = pool.indexOf('desert');
+        if (dPos !== -1) {
+          pool.splice(dPos, 1);
+          terrains[CATAN_CENTER_INDEX] = 'desert';
+          const slotPos = openSlots.indexOf(CATAN_CENTER_INDEX);
+          if (slotPos !== -1) openSlots.splice(slotPos, 1);
+        }
+      }
+
+      if (!options.noAdjacentSameResource) {
+        const shuffled = shuffleArray(pool);
+        for (let i = 0; i < openSlots.length; i++) {
+          terrains[openSlots[i]] = shuffled[i];
+        }
+        return terrains;
+      }
+
+      // Randomized backtracking search for non-adjacent terrain placement (instant 100% solve)
+      const counts = {};
+      for (const r of pool) counts[r] = (counts[r] || 0) + 1;
+      const orderedSlots = shuffleArray(openSlots).sort(
+        (a, b) => CATAN_NEIGHBORS[b].length - CATAN_NEIGHBORS[a].length
+      );
+      let backtracks = 0;
+
+      function backtrack(pos) {
+        if (pos === orderedSlots.length) return true;
+        if (++backtracks > 6000) return false;
+        const slot = orderedSlots[pos];
+        const choices = shuffleArray(Object.keys(counts).filter((r) => counts[r] > 0));
+        for (const res of choices) {
+          const conflict = CATAN_NEIGHBORS[slot].some((nb) => terrains[nb] === res);
+          if (conflict) continue;
+          terrains[slot] = res;
+          counts[res]--;
+          if (backtrack(pos + 1)) return true;
+          counts[res]++;
+          terrains[slot] = null;
+        }
+        return false;
+      }
+
+      if (backtrack(0)) return terrains;
+
+      // Fallback random fill if locked tiles make non-adjacent terrain impossible
+      const fallbackPool = shuffleArray(pool);
+      for (let i = 0; i < openSlots.length; i++) {
+        terrains[openSlots[i]] = fallbackPool[i];
+      }
+      return terrains;
+    }
+
+    function terrainValid(terrains) {
+      if (options.centerDesert && terrains[CATAN_CENTER_INDEX] !== 'desert') {
+        return false;
+      }
+      if (options.noAdjacentSameResource) {
+        for (let i = 0; i < 19; i++) {
+          for (const j of CATAN_NEIGHBORS[i]) {
+            if (j > i && terrains[i] === terrains[j]) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function buildTilesWithNumbers(terrains) {
+      const tiles = new Array(19);
+      const numberSlots = [];
+      for (let i = 0; i < 19; i++) {
+        if (lockedSet.has(i)) {
+          tiles[i] = { resource: terrains[i], number: existingTiles[i].number };
+        } else if (terrains[i] === 'desert') {
+          tiles[i] = { resource: 'desert', number: null };
+        } else {
+          tiles[i] = { resource: terrains[i], number: null };
+          numberSlots.push(i);
+        }
+      }
+
+      const redNums = remainingNumbers.filter((n) => n === 6 || n === 8);
+      const otherNums = remainingNumbers.filter((n) => n !== 6 && n !== 8);
+
+      // Constraint-guided placement: place red tokens (6/8) into mutually non-adjacent slots first
+      if (options.noAdjacentRed && redNums.length > 0) {
+        const chosenRedSlots = [];
+        const shuffledSlots = shuffleArray(numberSlots);
+        const isAdjToRed = (slotIdx) =>
+          CATAN_NEIGHBORS[slotIdx].some(
+            (nb) =>
+              chosenRedSlots.includes(nb) ||
+              (lockedSet.has(nb) && (tiles[nb].number === 6 || tiles[nb].number === 8))
+          );
+
+        for (const slotIdx of shuffledSlots) {
+          if (chosenRedSlots.length === redNums.length) break;
+          if (!isAdjToRed(slotIdx)) {
+            chosenRedSlots.push(slotIdx);
+          }
+        }
+
+        if (chosenRedSlots.length === redNums.length) {
+          const shuffledReds = shuffleArray(redNums);
+          chosenRedSlots.forEach((slotIdx, k) => {
+            tiles[slotIdx].number = shuffledReds[k];
+          });
+
+          const restSlots = numberSlots.filter((s) => !chosenRedSlots.includes(s));
+          const shuffledOthers = shuffleArray(otherNums);
+
+          // Greedy non-adjacent placement for remaining numbers when noAdjacentSameNumber is enabled
+          if (options.noAdjacentSameNumber) {
+            const unassigned = shuffledOthers.slice();
+            for (const slotIdx of shuffleArray(restSlots)) {
+              let pickIdx = unassigned.findIndex(
+                (num) => !CATAN_NEIGHBORS[slotIdx].some((nb) => tiles[nb] && tiles[nb].number === num)
+              );
+              if (pickIdx === -1) pickIdx = 0;
+              tiles[slotIdx].number = unassigned.splice(pickIdx, 1)[0] ?? null;
+            }
+          } else {
+            for (let i = 0; i < restSlots.length; i++) {
+              tiles[restSlots[i]].number = shuffledOthers[i] ?? null;
+            }
+          }
+          return tiles;
+        }
+      }
+
+      const shuffledNums = shuffleArray(remainingNumbers);
+      for (let i = 0; i < numberSlots.length; i++) {
+        tiles[numberSlots[i]].number = shuffledNums[i] ?? null;
+      }
+      return tiles;
+    }
+
+    // Phase 1: Find a valid terrain layout (up to 2,000 retries), then solve numbers (up to 2,000 retries)
+    let bestTiles = null;
+    let bestViolations = null;
+    let validTerrains = null;
+
+    for (let tTry = 0; tTry < MAX_ATTEMPTS; tTry++) {
+      const candidate = buildTerrainAssignment();
+      if (terrainValid(candidate)) {
+        validTerrains = candidate;
+        break;
+      }
+    }
+
+    const baseTerrains = validTerrains || buildTerrainAssignment();
+    const totalAttempts = MAX_ATTEMPTS;
+
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+      // Periodically refresh terrain layout if balancedPips struggles with a specific terrain shape
+      const terrains =
+        attempt > 0 && attempt % 150 === 0 && validTerrains
+          ? (() => {
+              for (let k = 0; k < 40; k++) {
+                const nextT = buildTerrainAssignment();
+                if (terrainValid(nextT)) return nextT;
+              }
+              return baseTerrains;
+            })()
+          : baseTerrains;
+
+      const candidateTiles = buildTilesWithNumbers(terrains);
+      const violations = evaluateCatanViolations(candidateTiles, options);
+
+      if (violations.length === 0) {
+        return {
+          tiles: candidateTiles,
+          ports: shuffleArray(CATAN_PORT_POOL),
+          warning: '',
+          attempts: attempt + 1
+        };
+      }
+
+      if (!bestViolations || violations.length < bestViolations.length) {
+        bestTiles = candidateTiles;
+        bestViolations = violations;
+      }
+    }
+
+    return {
+      tiles: bestTiles || buildTilesWithNumbers(baseTerrains),
+      ports: shuffleArray(CATAN_PORT_POOL),
+      warning: `Could not satisfy all rules after ${MAX_ATTEMPTS.toLocaleString()} tries (relaxed: ${bestViolations.join(', ')}). Try unlocking conflicting hexes or relaxing a toggle.`,
+      attempts: totalAttempts
+    };
+  }
 
   /* ==========================================================================
      FLIP 7 STRICT OFFICIAL SCORING ENGINE
@@ -167,12 +657,13 @@
 
   function createEmptyState() {
     return {
-      view: 'home', // 'home' | 'setup' | 'game'
+      view: 'home', // 'home' | 'setup' | 'game' | 'catan'
       setupPresetId: 'flip7',
       setupPlayers: [],
       setupTarget: 200,
       activeTab: 'scoreboard', // 'scoreboard' | 'history'
-      game: null
+      game: null,
+      catan: createDefaultCatanState()
     };
   }
 
@@ -181,7 +672,16 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return createEmptyState();
       const parsed = JSON.parse(raw);
-      return { ...createEmptyState(), ...parsed };
+      const base = createEmptyState();
+      const mergedCatan = {
+        ...base.catan,
+        ...(parsed.catan || {}),
+        options: {
+          ...base.catan.options,
+          ...((parsed.catan && parsed.catan.options) || {})
+        }
+      };
+      return { ...base, ...parsed, catan: mergedCatan };
     } catch {
       return createEmptyState();
     }
@@ -292,12 +792,28 @@
     confirmTitle: document.getElementById('confirm-title'),
     confirmMessage: document.getElementById('confirm-message'),
     btnConfirmCancel: document.getElementById('btn-confirm-cancel'),
-    btnConfirmOk: document.getElementById('btn-confirm-ok')
+    btnConfirmOk: document.getElementById('btn-confirm-ok'),
+
+    viewCatan: document.getElementById('view-catan'),
+    catanWarningBanner: document.getElementById('catan-warning-banner'),
+    catanBoardWrap: document.getElementById('catan-board-wrap'),
+    catanFairnessBar: document.getElementById('catan-fairness-bar'),
+    catanMetaBadge: document.getElementById('catan-meta-badge'),
+    btnCatanUnlock: document.getElementById('btn-catan-unlock'),
+    btnCatanGenerate: document.getElementById('btn-catan-generate'),
+    optCatanNoAdjRed: document.getElementById('opt-catan-no-adj-red'),
+    optCatanNoAdjRes: document.getElementById('opt-catan-no-adj-res'),
+    optCatanNoAdjNum: document.getElementById('opt-catan-no-adj-num'),
+    optCatanBalancedPips: document.getElementById('opt-catan-balanced-pips'),
+    optCatanCenterDesert: document.getElementById('opt-catan-center-desert'),
+    optCatanPorts: document.getElementById('opt-catan-ports')
   };
 
   /* ==========================================================================
      RENDERING
      ========================================================================== */
+  let catanAnimateNext = false;
+
   function render() {
     saveState();
 
@@ -305,6 +821,9 @@
     el.viewHome.classList.toggle('hidden', state.view !== 'home');
     el.viewSetup.classList.toggle('hidden', state.view !== 'setup');
     el.viewGame.classList.toggle('hidden', state.view !== 'game');
+    if (el.viewCatan) {
+      el.viewCatan.classList.toggle('hidden', state.view !== 'catan');
+    }
 
     if (state.view === 'home') {
       el.btnHome.classList.add('hidden');
@@ -336,6 +855,15 @@
       const targetText = state.game.targetScore > 0 ? `Target ${state.game.targetScore}` : 'Endless';
       el.headerSubtitle.textContent = `Round ${state.game.rounds.length + 1} • ${targetText}`;
       renderGame(preset);
+    } else if (state.view === 'catan') {
+      el.btnHome.classList.remove('hidden');
+      el.btnUndo.classList.add('hidden');
+      el.btnNewGame.classList.add('hidden');
+      el.bottomBar.classList.add('hidden');
+      el.headerTitle.textContent = 'Catan Fair Board';
+      el.headerSubtitle.textContent = '19-Hex Island Generator';
+      renderCatan(catanAnimateNext);
+      catanAnimateNext = false;
     }
 
     syncNavigationState();
@@ -379,7 +907,7 @@
       let isActive = false;
       let isDisabled = false;
       if (target === 'home') {
-        isActive = state.view === 'home' || state.view === 'setup';
+        isActive = state.view === 'home' || state.view === 'setup' || state.view === 'catan';
       } else if (target === 'scoreboard') {
         isActive = state.view === 'game' && state.activeTab === 'scoreboard';
         isDisabled = !hasGame;
@@ -408,13 +936,264 @@
         <button class="game-card" type="button" data-preset="${escapeHtml(preset.id)}">
           <div class="game-card-top">
             <h3>${escapeHtml(preset.name)}</h3>
-            <span class="badge">${preset.allowCustomTarget ? 'Custom Target' : `${preset.defaultTarget} pts`}</span>
+            <span class="badge">${escapeHtml(preset.badgeText || (preset.allowCustomTarget ? 'Custom Target' : `${preset.defaultTarget} pts`))}</span>
           </div>
           <p>${escapeHtml(preset.tagline)}</p>
         </button>
       `
       )
       .join('');
+  }
+
+  function hexPointsString(cx, cy, radius) {
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const angle = ((60 * i - 90) * Math.PI) / 180;
+      const x = (cx + radius * Math.cos(angle)).toFixed(2);
+      const y = (cy + radius * Math.sin(angle)).toFixed(2);
+      pts.push(`${x},${y}`);
+    }
+    return pts.join(' ');
+  }
+
+  function getCatanResourceIconSvg(resource, cx, cy) {
+    const y = cy - 22;
+    if (resource === 'wood') {
+      return `<g transform="translate(${cx},${y})" fill="none" stroke="rgba(236,253,245,0.85)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M0 -8 L-6 1 L6 1 Z" fill="rgba(52,211,153,0.35)"/>
+        <path d="M0 -3 L-7 6 L7 6 Z" fill="rgba(52,211,153,0.35)"/>
+        <line x1="0" y1="6" x2="0" y2="9"/>
+      </g>`;
+    }
+    if (resource === 'brick') {
+      return `<g transform="translate(${cx},${y})" fill="rgba(251,146,60,0.3)" stroke="rgba(255,237,213,0.85)" stroke-width="1.4" stroke-linejoin="round">
+        <rect x="-8" y="-5" width="7" height="4.5" rx="0.8"/>
+        <rect x="0.5" y="-5" width="7" height="4.5" rx="0.8"/>
+        <rect x="-4.5" y="1" width="9" height="4.5" rx="0.8"/>
+      </g>`;
+    }
+    if (resource === 'sheep') {
+      return `<g transform="translate(${cx},${y})" fill="rgba(236,252,203,0.38)" stroke="rgba(247,254,231,0.9)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-5 5 H5 C7.5 5 8.5 2.5 6.8 1 C7.2 -1.8 4.6 -3.8 2.2 -2.6 C0.8 -5.2 -3.2 -4.8 -4.2 -2 C-6.8 -1.8 -8 1.2 -6.4 3.4 C-6.1 4.4 -5.6 5 -5 5 Z"/>
+      </g>`;
+    }
+    if (resource === 'wheat') {
+      return `<g transform="translate(${cx},${y})" fill="none" stroke="rgba(254,249,195,0.9)" stroke-width="1.6" stroke-linecap="round">
+        <line x1="0" y1="-7" x2="0" y2="8"/>
+        <path d="M0 -4 L-4 -7 M0 -4 L4 -7 M0 0 L-4.5 -3 M0 0 L4.5 -3 M0 4 L-4 1 M0 4 L4 1"/>
+      </g>`;
+    }
+    if (resource === 'ore') {
+      return `<g transform="translate(${cx},${y})" fill="rgba(203,213,225,0.28)" stroke="rgba(241,245,249,0.88)" stroke-width="1.5" stroke-linejoin="round">
+        <path d="M-9 6 L-2 -6 L4 6 Z"/>
+        <path d="M-1 6 L4.5 -3 L10 6 Z"/>
+      </g>`;
+    }
+    // Desert: subtle cactus / robber silhouette centered on hex
+    return `<g transform="translate(${cx},${cy})" fill="none" stroke="rgba(254,243,199,0.88)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="0" y1="-11" x2="0" y2="11"/>
+      <path d="M0 -2 H-7 V-7"/>
+      <path d="M0 2 H7 V-4"/>
+      <line x1="-6" y1="11" x2="6" y2="11" stroke-opacity="0.55"/>
+    </g>`;
+  }
+
+  function renderCatan(animate = false) {
+    if (!state.catan) state.catan = createDefaultCatanState();
+    const catan = state.catan;
+
+    // Auto-generate initial fair board if none persisted yet
+    if (!Array.isArray(catan.tiles) || catan.tiles.length !== 19) {
+      const result = generateFairCatanBoard(catan.options, [], []);
+      catan.tiles = result.tiles;
+      catan.ports = result.ports;
+      catan.warning = result.warning;
+      catan.lockedIndices = [];
+      saveState();
+    }
+    if (!Array.isArray(catan.ports) || catan.ports.length !== 9) {
+      catan.ports = shuffleArray(CATAN_PORT_POOL);
+      saveState();
+    }
+
+    // Sync toggles
+    if (el.optCatanNoAdjRed) el.optCatanNoAdjRed.checked = Boolean(catan.options.noAdjacentRed);
+    if (el.optCatanNoAdjRes) el.optCatanNoAdjRes.checked = Boolean(catan.options.noAdjacentSameResource);
+    if (el.optCatanNoAdjNum) el.optCatanNoAdjNum.checked = Boolean(catan.options.noAdjacentSameNumber);
+    if (el.optCatanBalancedPips) el.optCatanBalancedPips.checked = Boolean(catan.options.balancedPips);
+    if (el.optCatanCenterDesert) el.optCatanCenterDesert.checked = Boolean(catan.options.centerDesert);
+    if (el.optCatanPorts) el.optCatanPorts.checked = Boolean(catan.options.showPorts);
+
+    // Warning banner if solver had to relax an ultra-strict / conflicting rule
+    if (el.catanWarningBanner) {
+      if (catan.warning) {
+        el.catanWarningBanner.classList.remove('hidden', 'winner');
+        el.catanWarningBanner.innerHTML = `
+          <span class="badge badge-bonus">Constraint Notice</span>
+          <p class="muted" style="color:var(--text);">${escapeHtml(catan.warning)}</p>
+        `;
+      } else {
+        el.catanWarningBanner.classList.add('hidden');
+      }
+    }
+
+    // Unlock All button
+    const lockedSet = new Set(catan.lockedIndices || []);
+    if (el.btnCatanUnlock) {
+      if (lockedSet.size > 0) {
+        el.btnCatanUnlock.classList.remove('hidden');
+        el.btnCatanUnlock.textContent = `Unlock All (${lockedSet.size})`;
+      } else {
+        el.btnCatanUnlock.classList.add('hidden');
+      }
+    }
+
+    // Compute pip fairness metrics
+    const { resourcePips, maxVertexPips } = computeCatanMetrics(catan.tiles);
+    if (el.catanMetaBadge) {
+      el.catanMetaBadge.textContent = `Max Vertex: ${maxVertexPips} pips`;
+    }
+
+    if (el.catanFairnessBar) {
+      const order = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
+      el.catanFairnessBar.innerHTML = order
+        .map((res) => {
+          const meta = CATAN_RESOURCE_META[res];
+          return `
+            <div class="pip-chip">
+              <div class="pip-chip-top">
+                <span class="pip-dot-swatch" style="background:${meta.swatch};"></span>
+                <span>${meta.label}</span>
+              </div>
+              <div class="pip-chip-val">${resourcePips[res]}</div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    // Build crisp dark-mode SVG island
+    if (!el.catanBoardWrap) return;
+
+    const defsHtml = Object.entries(CATAN_RESOURCE_META)
+      .map(
+        ([key, meta]) => `
+        <radialGradient id="grad-${key}" cx="38%" cy="30%" r="78%">
+          <stop offset="0%" stop-color="${meta.fill}"/>
+          <stop offset="100%" stop-color="${meta.fillDark}"/>
+        </radialGradient>
+      `
+      )
+      .join('');
+
+    let portsSvg = '';
+    if (catan.options.showPorts) {
+      portsSvg = CATAN_PORT_SLOTS.map((slot, idx) => {
+        const port = catan.ports[idx] || CATAN_PORT_POOL[idx];
+        const seaPos = axialToPixel(slot.q, slot.r, CATAN_HEX_RADIUS);
+        const landCoord = CATAN_HEX_COORDS[slot.landIdx];
+        const landPos = axialToPixel(landCoord.q, landCoord.r, CATAN_HEX_RADIUS);
+
+        // Pull port badge slightly closer to island rim so it frames tightly inside viewBox
+        const px = landPos.x + (seaPos.x - landPos.x) * 0.78;
+        const py = landPos.y + (seaPos.y - landPos.y) * 0.78;
+
+        // Dock bridge piers toward land edge
+        const dx = landPos.x - px;
+        const dy = landPos.y - py;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const x1a = (px + ux * 14 + nx * 6).toFixed(1);
+        const y1a = (py + uy * 14 + ny * 6).toFixed(1);
+        const x2a = (landPos.x - ux * 36 + nx * 13).toFixed(1);
+        const y2a = (landPos.y - uy * 36 + ny * 13).toFixed(1);
+        const x1b = (px + ux * 14 - nx * 6).toFixed(1);
+        const y1b = (py + uy * 14 - ny * 6).toFixed(1);
+        const x2b = (landPos.x - ux * 36 - nx * 13).toFixed(1);
+        const y2b = (landPos.y - uy * 36 - ny * 13).toFixed(1);
+
+        const isAny = port.type === 'any';
+        const badgeStroke = isAny ? 'rgba(255,255,255,0.38)' : CATAN_RESOURCE_META[port.type].stroke;
+        const badgeFill = isAny ? 'rgba(22, 27, 37, 0.92)' : CATAN_RESOURCE_META[port.type].fillDark;
+
+        return `
+          <g class="catan-port">
+            <line x1="${x1a}" y1="${y1a}" x2="${x2a}" y2="${y2a}" stroke="rgba(226,200,152,0.55)" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="${x1b}" y1="${y1b}" x2="${x2b}" y2="${y2b}" stroke="rgba(226,200,152,0.55)" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="19" fill="${badgeFill}" stroke="${badgeStroke}" stroke-width="1.8"/>
+            <text x="${px.toFixed(1)}" y="${(py - (isAny ? -4 : 1)).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="${isAny ? '11.5' : '10.5'}" font-weight="800">${escapeHtml(port.ratio)}</text>
+            ${
+              isAny
+                ? ''
+                : `<text x="${px.toFixed(1)}" y="${(py + 10.5).toFixed(1)}" text-anchor="middle" fill="rgba(248,250,252,0.88)" font-size="7.8" font-weight="700">${escapeHtml(port.label.toUpperCase())}</text>`
+            }
+          </g>
+        `;
+      }).join('');
+    }
+
+    const hexesSvg = CATAN_HEX_COORDS.map((coord, idx) => {
+      const tile = catan.tiles[idx];
+      const meta = CATAN_RESOURCE_META[tile.resource] || CATAN_RESOURCE_META.desert;
+      const { x, y } = axialToPixel(coord.q, coord.r, CATAN_HEX_RADIUS);
+      const pts = hexPointsString(x, y, CATAN_HEX_RADIUS - 1.8);
+      const isLocked = lockedSet.has(idx);
+      const isRed = tile.number === 6 || tile.number === 8;
+      const pips = tile.number ? CATAN_PIPS[tile.number] || 0 : 0;
+
+      let tokenSvg = '';
+      if (tile.resource !== 'desert' && tile.number !== null) {
+        const dotSpacing = 4.6;
+        const startX = x - ((pips - 1) * dotSpacing) / 2;
+        const dots = Array.from({ length: pips }, (_, d) => {
+          const dx = (startX + d * dotSpacing).toFixed(1);
+          return `<circle cx="${dx}" cy="${(y + 15.5).toFixed(1)}" r="1.55" fill="${isRed ? '#dc2626' : '#334155'}"/>`;
+        }).join('');
+
+        tokenSvg = `
+          <g>
+            <circle cx="${x.toFixed(1)}" cy="${(y + 6).toFixed(1)}" r="15.5" fill="#f8f4ea" stroke="${isRed ? '#fca5a5' : 'rgba(15,23,42,0.35)'}" stroke-width="1.4"/>
+            <text x="${x.toFixed(1)}" y="${(y + 10.5).toFixed(1)}" text-anchor="middle" fill="${isRed ? '#dc2626' : '#0f172a'}" font-size="14.5" font-weight="800" style="font-variant-numeric:tabular-nums;">${tile.number}</text>
+            ${dots}
+          </g>
+        `;
+      }
+
+      const lockSvg = isLocked
+        ? `
+          <polygon points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2.8"/>
+          <g transform="translate(${(x + 21).toFixed(1)}, ${(y - 24).toFixed(1)})">
+            <circle cx="0" cy="0" r="8.5" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+            <rect x="-3.4" y="-0.6" width="6.8" height="5" rx="1.2" fill="#38bdf8"/>
+            <path d="M-2.2 -0.6 V-2.6 A2.2 2.2 0 0 1 2.2 -2.6 V-0.6" fill="none" stroke="#38bdf8" stroke-width="1.3"/>
+          </g>
+        `
+        : '';
+
+      const labelY = tile.resource === 'desert' ? y + 28 : y + 31.5;
+
+      return `
+        <g class="catan-hex-group" data-catan-hex="${idx}" role="button" tabindex="0" aria-label="${escapeHtml(meta.label)}${tile.number ? ` ${tile.number}` : ''}${isLocked ? ' locked' : ''}">
+          <polygon points="${pts}" fill="url(#grad-${tile.resource})" stroke="${meta.stroke}" stroke-opacity="0.48" stroke-width="1.6"/>
+          ${getCatanResourceIconSvg(tile.resource, x, y)}
+          ${tokenSvg}
+          <text x="${x.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" fill="rgba(248,250,252,0.78)" font-size="7.8" font-weight="700" letter-spacing="0.06em">${meta.label.toUpperCase()}</text>
+          ${lockSvg}
+        </g>
+      `;
+    }).join('');
+
+    const viewBox = catan.options.showPorts ? '-266 -248 532 496' : '-216 -202 432 404';
+    el.catanBoardWrap.innerHTML = `
+      <svg class="catan-svg ${animate ? 'shuffling' : ''}" viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="19-hex Catan Fair Board">
+        <defs>${defsHtml}</defs>
+        ${portsSvg}
+        ${hexesSvg}
+      </svg>
+    `;
   }
 
   function renderSetup(preset) {
@@ -1033,11 +1812,82 @@
     const preset = GAME_PRESETS[presetId];
     if (!preset) return;
 
+    if (preset.mode === 'catan') {
+      state.view = 'catan';
+      render();
+      return;
+    }
+
     state.setupPresetId = preset.id;
     state.setupTarget = preset.defaultTarget;
     state.setupPlayers = [];
     state.view = 'setup';
     render();
+  });
+
+  // Catan Fair Board Generator Interactions
+  function regenerateCatanBoard() {
+    if (!state.catan) state.catan = createDefaultCatanState();
+    const res = generateFairCatanBoard(
+      state.catan.options,
+      state.catan.tiles,
+      state.catan.lockedIndices
+    );
+    state.catan.tiles = res.tiles;
+    state.catan.ports = res.ports;
+    state.catan.warning = res.warning;
+    catanAnimateNext = true;
+    render();
+  }
+
+  if (el.btnCatanGenerate) {
+    el.btnCatanGenerate.addEventListener('click', regenerateCatanBoard);
+  }
+
+  if (el.btnCatanUnlock) {
+    el.btnCatanUnlock.addEventListener('click', () => {
+      if (!state.catan) return;
+      state.catan.lockedIndices = [];
+      render();
+    });
+  }
+
+  if (el.catanBoardWrap) {
+    el.catanBoardWrap.addEventListener('click', (e) => {
+      const hexGroup = e.target.closest('[data-catan-hex]');
+      if (!hexGroup || !state.catan) return;
+      const idx = parseInt(hexGroup.getAttribute('data-catan-hex'), 10);
+      if (Number.isNaN(idx)) return;
+      const list = Array.isArray(state.catan.lockedIndices) ? state.catan.lockedIndices : [];
+      if (list.includes(idx)) {
+        state.catan.lockedIndices = list.filter((x) => x !== idx);
+      } else {
+        state.catan.lockedIndices = [...list, idx];
+      }
+      render();
+    });
+  }
+
+  const catanToggleMap = [
+    [el.optCatanNoAdjRed, 'noAdjacentRed', true],
+    [el.optCatanNoAdjRes, 'noAdjacentSameResource', true],
+    [el.optCatanNoAdjNum, 'noAdjacentSameNumber', true],
+    [el.optCatanBalancedPips, 'balancedPips', true],
+    [el.optCatanCenterDesert, 'centerDesert', true],
+    [el.optCatanPorts, 'showPorts', false]
+  ];
+
+  catanToggleMap.forEach(([inputEl, key, shouldRegenerate]) => {
+    if (!inputEl) return;
+    inputEl.addEventListener('change', () => {
+      if (!state.catan) state.catan = createDefaultCatanState();
+      state.catan.options[key] = Boolean(inputEl.checked);
+      if (shouldRegenerate) {
+        regenerateCatanBoard();
+      } else {
+        render();
+      }
+    });
   });
 
   el.btnResume.addEventListener('click', () => {
@@ -1473,9 +2323,19 @@
     document.addEventListener('touchcancel', () => finishSwipe(false), { passive: true });
   })();
 
-  // Expose scoring engine and navigation helpers for testing
+  // Expose scoring engine, Catan generator, and navigation helpers for testing
   if (typeof window !== 'undefined') {
-    window.GameScorekeeperEngine = { GAME_PRESETS, calculateFlip7Score, goBack, canGoBack };
+    window.GameScorekeeperEngine = {
+      GAME_PRESETS,
+      calculateFlip7Score,
+      goBack,
+      canGoBack,
+      generateFairCatanBoard,
+      evaluateCatanViolations,
+      computeCatanMetrics,
+      CATAN_NEIGHBORS,
+      CATAN_INTERSECTIONS
+    };
   }
 
   render();
